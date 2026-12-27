@@ -1,0 +1,6 @@
+{
+  "name": "RustNet Browser",
+  "description": "A privacy-focused desktop web browser and search engine prototype with Shields protection, Reader Mode with local AI summaries, built-in Power Tools, Bangs, Bookmarks, Extensions, and private browsing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

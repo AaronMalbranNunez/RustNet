@@ -1,0 +1,357 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RustNet — Shields Active Popover</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1d2f4454fa052ee8===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'electric-blue': '#60A5FA',
+        'bg-deep-start': '#0B0E17',
+        'bg-deep-end': '#161D31',
+        'bg-light-start': '#F4F7FF',
+        'bg-light-end': '#E6ECFA',
+        'brand-purple': '#A855F7',
+        'brand-pink': '#EC4899',
+        'shield-green': '#4ADE80',
+        'shield-green-bg': '#0F291E',
+        'shield-green-border': '#166534',
+        'light-shield-green': '#166534',
+        'light-shield-green-bg': '#DCFCE7',
+        'light-shield-green-border': '#86EFAC',
+        'light-primary': '#0060AC',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#60A5FA',
+        'light-on-primary-container': '#003A6B',
+        'light-secondary': '#496080',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#C1D9FF',
+        'light-on-secondary-container': '#475E7F',
+        'light-tertiary': '#7B5800',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-background': '#F8F9FF',
+        'light-on-background': '#191C21',
+        'light-surface': '#F8F9FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F3FB',
+        'light-surface-container': '#ECEDF5',
+        'light-surface-container-high': '#E6E8EF',
+        'light-surface-container-highest': '#E1E2E9',
+        'light-on-surface': '#191C21',
+        'light-on-surface-variant': '#414751',
+        'light-outline': '#717783',
+        'light-outline-variant': '#C1C7D3',
+        'dark-primary': '#60A5FA',
+        'dark-on-primary': '#002B52',
+        'dark-primary-container': '#1E3A5F',
+        'dark-on-primary-container': '#D4E3FF',
+        'dark-secondary': '#B0C8ED',
+        'dark-on-secondary': '#19314F',
+        'dark-secondary-container': '#24344D',
+        'dark-on-secondary-container': '#D4E3FF',
+        'dark-tertiary': '#C084FC',
+        'dark-on-tertiary': '#2E004E',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-background': '#0B0E17',
+        'dark-on-background': '#E8ECF4',
+        'dark-surface': '#0E121D',
+        'dark-surface-container-lowest': '#080A11',
+        'dark-surface-container-low': '#121726',
+        'dark-surface-container': '#161D31',
+        'dark-surface-container-high': '#1E2740',
+        'dark-surface-container-highest': '#283352',
+        'dark-on-surface': '#E8ECF4',
+        'dark-on-surface-variant': '#94A3B8',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#26314A',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-1.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-bg-light-start dark:bg-bg-deep-start text-light-on-background dark:text-dark-on-background font-body antialiased">
+  <div class="min-h-screen flex flex-col bg-gradient-to-b from-bg-light-start to-bg-light-end dark:from-bg-deep-start dark:to-bg-deep-end">
+
+    <!-- 1. Browser Chrome (Top Bar) -->
+    <header class="w-full shrink-0 z-40">
+      <div class="bg-light-surface-container-highest dark:bg-dark-surface-container-lowest border-b border-light-outline-variant/60 dark:border-dark-outline-variant/50 pt-gutter-xs px-gutter-md flex items-end justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-xs overflow-x-auto">
+          <div class="flex items-center gap-gutter-xs pr-gutter-md shrink-0" aria-hidden="true">
+            <span class="w-3 h-3 rounded-full bg-light-outline-variant dark:bg-dark-surface-container-highest"></span>
+            <span class="w-3 h-3 rounded-full bg-light-outline-variant dark:bg-dark-surface-container-highest"></span>
+            <span class="w-3 h-3 rounded-full bg-light-outline-variant dark:bg-dark-surface-container-highest"></span>
+          </div>
+
+          <div class="group relative flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-t-md bg-light-surface-container-high/60 dark:bg-dark-surface-container-lowest hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low/60 text-light-on-surface-variant dark:text-dark-on-surface-variant min-w-40 max-w-52 transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">travel_explore</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md truncate flex-1">New Tab</span>
+            <button type="button" aria-label="Close New Tab" class="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high" onclick="this.closest(&#39;.group&#39;).remove()">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <div class="group relative flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-t-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-t-2 border-light-primary dark:border-electric-blue text-light-on-surface dark:text-dark-on-surface min-w-48 max-w-64">
+            <span class="material-symbols-outlined text-[16px] text-light-primary dark:text-electric-blue shrink-0" aria-hidden="true">search</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md truncate flex-1">rust programming language</span>
+            <button type="button" aria-label="Close search tab" class="w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high" onclick="this.closest(&#39;.group&#39;).remove()">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Open new tab" class="inline-flex items-center justify-center w-7 h-7 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high shrink-0">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+          </button>
+        </div>
+      </div>
+
+      <nav aria-label="Browser navigation" class="bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-xs shrink-0">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Back" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high" onclick="history.back()">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Forward" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant opacity-50 cursor-not-allowed" disabled>
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+          </button>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Reload page" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high" onclick="location.reload()">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+          </button>
+          <a href="../rustnet-new-tab/RustNetNewTab.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Home" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">home</span>
+          </a>
+        </div>
+
+        <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="flex-1 max-w-2xl flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-lowest/80 border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-electric-blue" action="../rustnet-search-results/RustNetSearchResults.html" method="get">
+          <span class="material-symbols-outlined text-[16px] text-light-shield-green dark:text-shield-green shrink-0" aria-hidden="true">lock</span>
+          <input type="search" aria-label="Current URL" value="https://rustnet.search/q?text=rust+programming+language" class="w-full bg-transparent border-none font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface focus:ring-0 p-0">
+          <button type="submit" aria-label="Go" class="inline-flex items-center justify-center w-6 h-6 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+          </button>
+        </form>
+
+        <div class="flex items-center gap-gutter-sm shrink-0 relative">
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle light or dark mode" onclick="document.documentElement.classList.toggle(&#39;dark&#39;)" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">contrast</span>
+          </button>
+
+          <button type="button" onclick="toggleShields()" data-component-id="badge-success" data-component-type="badge" data-component-variant="success" aria-expanded="true" aria-controls="shields-popover" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-shield-green-bg dark:bg-shield-green-bg border border-light-shield-green-border dark:border-shield-green-border text-light-shield-green dark:text-shield-green font-label text-label-md ring-2 ring-light-shield-green/30 dark:ring-shield-green/30">
+            <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">shield</span>
+            <span data-design-text-token="label-md">Shields Active</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">· 128 blocked</span>
+          </button>
+
+          <!-- Interactive Shields Active Popover -->
+          <section id="shields-popover" aria-label="RustNet Shields site protection" class="absolute right-0 top-full mt-gutter-sm w-96 rounded-lg bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-2xl p-gutter-lg flex flex-col gap-gutter-md z-50">
+            <header class="flex items-center justify-between gap-gutter-md pb-gutter-sm border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+              <div class="flex items-center gap-gutter-sm">
+                <div class="w-10 h-10 rounded-full bg-light-shield-green-bg dark:bg-shield-green-bg border border-light-shield-green-border dark:border-shield-green-border flex items-center justify-center text-light-shield-green dark:text-shield-green shrink-0">
+                  <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">shield</span>
+                </div>
+                <div class="flex flex-col">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">rustnet.search</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-shield-green dark:text-shield-green">Shields are UP for this site</span>
+                </div>
+              </div>
+              <button type="button" role="switch" aria-checked="true" aria-label="Toggle site shields" onclick="this.setAttribute(&#39;aria-checked&#39;, this.getAttribute(&#39;aria-checked&#39;) === &#39;true&#39; ? &#39;false&#39; : &#39;true&#39;); this.classList.toggle(&#39;bg-light-shield-green&#39;); this.classList.toggle(&#39;dark:bg-shield-green&#39;); this.classList.toggle(&#39;bg-light-surface-container-high&#39;); this.classList.toggle(&#39;dark:bg-dark-surface-container-high&#39;); this.firstElementChild.classList.toggle(&#39;translate-x-5&#39;);" class="w-11 h-6 rounded-full bg-light-shield-green dark:bg-shield-green p-0.5 transition-colors duration-state-change flex items-center">
+                <span class="w-5 h-5 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest translate-x-5 transition-transform duration-state-change"></span>
+              </button>
+            </header>
+
+            <!-- Blocked Telemetry Summary -->
+            <div class="grid grid-cols-3 gap-gutter-sm">
+              <div class="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high/70 border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col items-center text-center">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-shield-green dark:text-shield-green tabular-nums">128</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Trackers</span>
+              </div>
+              <div class="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high/70 border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col items-center text-center">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary dark:text-electric-blue tabular-nums">14</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Scripts</span>
+              </div>
+              <div class="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-high/70 border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col items-center text-center">
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">3</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Fingerprints</span>
+              </div>
+            </div>
+
+            <!-- Per-Site Protection Toggles -->
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div class="flex flex-col">
+                  <span data-design-text-token="body-md" class="text-body-md text-light-on-surface dark:text-dark-on-surface">Block Trackers &amp; Ads</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Aggressive mode</span>
+                </div>
+                <button type="button" role="switch" aria-checked="true" aria-label="Block Trackers and Ads" onclick="toggleSwitch(this)" class="w-10 h-5 rounded-full bg-light-primary dark:bg-electric-blue p-0.5 transition-colors duration-state-change flex items-center shrink-0">
+                  <span class="w-4 h-4 rounded-full bg-light-on-primary dark:bg-dark-on-primary translate-x-5 transition-transform duration-state-change"></span>
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div class="flex flex-col">
+                  <span data-design-text-token="body-md" class="text-body-md text-light-on-surface dark:text-dark-on-surface">Upgrade Connections to HTTPS</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Strict transport security</span>
+                </div>
+                <button type="button" role="switch" aria-checked="true" aria-label="Upgrade Connections to HTTPS" onclick="toggleSwitch(this)" class="w-10 h-5 rounded-full bg-light-primary dark:bg-electric-blue p-0.5 transition-colors duration-state-change flex items-center shrink-0">
+                  <span class="w-4 h-4 rounded-full bg-light-on-primary dark:bg-dark-on-primary translate-x-5 transition-transform duration-state-change"></span>
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div class="flex flex-col">
+                  <span data-design-text-token="body-md" class="text-body-md text-light-on-surface dark:text-dark-on-surface">Block Fingerprinting</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Randomize canvas &amp; WebGL</span>
+                </div>
+                <button type="button" role="switch" aria-checked="true" aria-label="Block Fingerprinting" onclick="toggleSwitch(this)" class="w-10 h-5 rounded-full bg-light-primary dark:bg-electric-blue p-0.5 transition-colors duration-state-change flex items-center shrink-0">
+                  <span class="w-4 h-4 rounded-full bg-light-on-primary dark:bg-dark-on-primary translate-x-5 transition-transform duration-state-change"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Recently Blocked Domains -->
+            <div class="p-gutter-sm rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-lowest/70 border border-light-outline-variant/50 dark:border-dark-outline-variant/50 flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wider">Recently Blocked</span>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface truncate">metrics.doubleclick.net</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface truncate">beacon.scorecardresearch.com</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface truncate">pixel.rubiconproject.com</p>
+            </div>
+
+            <footer class="pt-gutter-xs border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center justify-between gap-gutter-sm">
+              <a href="#privacy-settings" class="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-primary dark:text-electric-blue hover:underline">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+                <span data-design-text-token="label-md">Open Global Privacy Settings</span>
+              </a>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">v1.8</span>
+            </footer>
+          </section>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Background Page Context (Search Results) -->
+    <main class="flex-1 px-page-margin py-gutter-lg">
+      <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+        <section aria-label="Web search results background" class="lg:col-span-7 flex flex-col gap-gutter-md">
+          <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+            About 14,800,000 results (0.18 seconds) · 0 trackers loaded
+          </p>
+
+          <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="p-gutter-md rounded-md bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/70 border border-light-outline-variant/70 dark:border-dark-outline-variant/60 flex flex-col gap-gutter-xs">
+            <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">https://www.rust-lang.org</p>
+            <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary dark:text-electric-blue">Rust Programming Language</h3>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">A language empowering everyone to build reliable and efficient software. Memory-safe, blazingly fast, and thread-safe without a runtime or garbage collector.</p>
+          </article>
+
+          <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="p-gutter-md rounded-md bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/70 border border-light-outline-variant/70 dark:border-dark-outline-variant/60 flex flex-col gap-gutter-xs">
+            <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">doc.rust-lang.org › book</p>
+            <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary dark:text-electric-blue">The Rust Programming Language — Official Book</h3>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">Learn Rust from the ground up: ownership, borrowing, structs, enums, error handling, generics, traits, and fearless concurrency.</p>
+          </article>
+
+          <article data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="p-gutter-md rounded-md bg-light-surface-container-lowest/90 dark:bg-dark-surface-container-low/70 border border-light-outline-variant/70 dark:border-dark-outline-variant/60 flex flex-col gap-gutter-xs">
+            <p data-design-text-token="body-sm" class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">crates.io</p>
+            <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary dark:text-electric-blue">crates.io: Rust Package Registry</h3>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">Instantly publish your crates and install community libraries with Cargo. Explore trending packages like serde, tokio, axum, and clap.</p>
+          </article>
+        </section>
+
+        <aside aria-label="Instant Answer background" class="lg:col-span-5">
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-gutter-lg rounded-lg bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-md">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary dark:text-electric-blue uppercase tracking-wider">Instant Answer</span>
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Rust Language</h2>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty">
+              Rust emphasizes performance, type safety, and concurrency. It enforces memory safety—ensuring that all references point to valid memory—without requiring a garbage collector.
+            </p>
+          </article>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    function toggleShields() {
+      const el = document.getElementById('shields-popover');
+      el.hidden = !el.hidden;
+    }
+    function toggleSwitch(btn) {
+      const checked = btn.getAttribute('aria-checked') === 'true';
+      btn.setAttribute('aria-checked', String(!checked));
+      btn.classList.toggle('bg-light-primary');
+      btn.classList.toggle('dark:bg-electric-blue');
+      btn.classList.toggle('bg-light-surface-container-high');
+      btn.classList.toggle('dark:bg-dark-surface-container-high');
+      btn.firstElementChild.classList.toggle('translate-x-5');
+    }
+  </script>
+
+
+</body></html>

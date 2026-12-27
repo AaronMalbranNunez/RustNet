@@ -1,0 +1,248 @@
+import React, { useMemo, useState } from 'react';
+import { SettingsLayout } from '../components/SettingsLayout';
+import { ToggleSwitch } from '../components/ToggleSwitch';
+import { useBrowser } from '../context/BrowserContext';
+import { STORE_EXTENSIONS } from '../data/seedData';
+import type { ExtensionItem } from '../types/rustnet';
+
+export const ExtensionsView: React.FC = () => {
+  const { extensions, toggleExtension, devMode, setDevMode, installExtension } = useBrowser();
+  const [search, setSearch] = useState('');
+  const [storeOpen, setStoreOpen] = useState(false);
+  const [permModalExt, setPermModalExt] = useState<ExtensionItem | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return extensions;
+    return extensions.filter(
+      (e) =>
+        e.name.toLowerCase().includes(q) ||
+        e.description.toLowerCase().includes(q) ||
+        e.accessLabel.toLowerCase().includes(q)
+    );
+  }, [extensions, search]);
+
+  return (
+    <SettingsLayout
+      activeRoute="settings-extensions"
+      title="Extensions Manager"
+      subtitle="Sandboxed Manifest V3 extensions verified for local privacy."
+      headerRight={
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+            <span>Developer Mode</span>
+            <ToggleSwitch
+              checked={devMode}
+              onChange={() => setDevMode(!devMode)}
+              ariaLabel="Toggle Developer Mode"
+              size="sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setStoreOpen(true)}
+            className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
+          >
+            Browse Web Store
+          </button>
+        </div>
+      }
+    >
+      {/* Search Bar */}
+      <div className="relative max-w-md">
+        <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">
+          search
+        </span>
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter installed extensions..."
+          aria-label="Filter extensions"
+          className="w-full h-10 pl-10 pr-4 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
+        />
+      </div>
+
+      {/* 2-Column Extension Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {filtered.map((ext) => (
+          <div
+            key={ext.id}
+            className="p-5 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 flex flex-col justify-between gap-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    ext.enabled
+                      ? 'bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue'
+                      : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                    {ext.icon}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                    {ext.name}
+                  </h2>
+                  <p className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {ext.version}
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={ext.enabled}
+                onChange={() => toggleExtension(ext.id)}
+                ariaLabel={`Toggle ${ext.name}`}
+                variant={ext.accentActive ? 'shield' : 'primary'}
+                size="sm"
+              />
+            </div>
+
+            <p className="text-[13px] leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {ext.description}
+            </p>
+
+            <div className="pt-3 border-t border-light-outline-variant/35 dark:border-dark-outline-variant/50 flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                {ext.accessLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPermModalExt(ext)}
+                className="font-semibold text-light-primary dark:text-electric-blue hover:underline shrink-0 cursor-pointer"
+              >
+                Permissions
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Store Modal */}
+      {storeOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="RustNet Web Store"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setStoreOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-[19px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
+                  Browse Web Store
+                </h3>
+                <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                  Audited privacy-friendly extensions ready to install locally.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStoreOpen(false)}
+                aria-label="Close store"
+                className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {STORE_EXTENSIONS.map((item) => {
+                const alreadyInstalled = extensions.some((e) => e.id === item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{item.icon}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                          {item.name}
+                        </div>
+                        <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                          {item.description}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={alreadyInstalled}
+                      onClick={() =>
+                        installExtension({
+                          id: item.id,
+                          name: item.name,
+                          version: item.version,
+                          description: item.description,
+                          accessLabel: item.accessLabel,
+                          enabled: true,
+                          icon: item.icon,
+                          permissions: [item.accessLabel, 'Run declarative content rules'],
+                          accentActive: true,
+                        })
+                      }
+                      className="h-8 px-3.5 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold disabled:opacity-50 shrink-0 cursor-pointer disabled:cursor-default"
+                    >
+                      {alreadyInstalled ? 'Installed' : 'Install'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Permissions Modal */}
+      {permModalExt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${permModalExt.name} permissions`}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPermModalExt(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[18px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
+              {permModalExt.name}
+            </h3>
+            <p className="text-[12px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {permModalExt.version} · {permModalExt.accessLabel}
+            </p>
+            <ul className="space-y-2 pt-1">
+              {permModalExt.permissions.map((perm) => (
+                <li key={perm} className="flex items-start gap-2 text-[13px] text-light-on-surface dark:text-dark-on-surface">
+                  <span className="material-symbols-outlined text-[16px] text-light-shield-green dark:text-shield-green mt-0.5 shrink-0" aria-hidden="true">
+                    check_circle
+                  </span>
+                  {perm}
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setPermModalExt(null)}
+                className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </SettingsLayout>
+  );
+};

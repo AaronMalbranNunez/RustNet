@@ -1,0 +1,697 @@
+import type {
+  BangItem,
+  BookmarkItem,
+  DownloadItem,
+  ExtensionItem,
+  HistoryItem,
+  MediaAsset,
+  NewsItem,
+  PasswordEntry,
+  ReaderArticle,
+  ReadingListItem,
+  VideoItem,
+  WebResultItem,
+} from '../types/rustnet';
+
+export const MEDIA_ASSETS: Record<string, MediaAsset> = {
+  aurora: {
+    id: 'aurora',
+    title: 'Aurora Borealis over Lofoten Fjord',
+    shortTitle: 'Aurora Fjord',
+    domain: 'nordicphoto.no',
+    dims: '1920 × 1080',
+    src: '/src/assets/images/aurora_fjord_1798392706371.jpg',
+    alt: 'Aurora Borealis over Lofoten Fjord',
+    region: ['Global', 'Spain', 'USA'],
+    recency: 'Past week',
+  },
+  glass: {
+    id: 'glass',
+    title: 'Midnight Glass Facade Architecture',
+    shortTitle: 'Midnight Glass Facade',
+    domain: 'archdaily.com',
+    dims: '1200 × 1600',
+    src: '/src/assets/images/brutalist_glass_1798392707301.jpg',
+    alt: 'Midnight Glass Facade Architecture',
+    region: ['Global', 'USA', 'Mexico'],
+    recency: 'Past month',
+  },
+  nebula: {
+    id: 'nebula',
+    title: 'Deep Space Violet Nebula',
+    shortTitle: 'Deep Space Nebula',
+    domain: 'astrobin.org',
+    dims: '1600 × 1200',
+    src: '/src/assets/images/nebula_deep_1798392706903.jpg',
+    alt: 'Deep Space Violet Nebula',
+    region: ['Global', 'Argentina', 'Spain'],
+    recency: 'Past day',
+  },
+  tokyo: {
+    id: 'tokyo',
+    title: 'Neon Rain Reflections in Shinjuku',
+    shortTitle: 'Shinjuku Neon Rain',
+    domain: 'tokyostreet.jp',
+    dims: '1200 × 1600',
+    src: '/src/assets/images/tokyo_rain_1798392707555.jpg',
+    alt: 'Neon Rain Reflections in Shinjuku',
+    region: ['Global', 'USA', 'Argentina'],
+    recency: 'Past week',
+  },
+  glacier: {
+    id: 'glacier',
+    title: 'Vatnajökull Blue Ice Cavern',
+    shortTitle: 'Blue Ice Cavern',
+    domain: 'icelandic.is',
+    dims: '1920 × 1080',
+    src: '/src/assets/images/glacier_cave_1798392707623.jpg',
+    alt: 'Vatnajökull Blue Ice Cavern',
+    region: ['Global', 'Spain', 'Mexico'],
+    recency: 'Past month',
+  },
+  desert: {
+    id: 'desert',
+    title: 'Atacama Desert Milky Way',
+    shortTitle: 'Atacama Milky Way',
+    domain: 'andes-sky.cl',
+    dims: '1600 × 1200',
+    src: '/src/assets/images/desert_milkyway_1798392708447.jpg',
+    alt: 'Atacama Desert Milky Way',
+    region: ['Global', 'Argentina', 'Mexico'],
+    recency: 'Past day',
+  },
+  mesh: {
+    id: 'mesh',
+    title: 'Iridescent Glass Wave Mesh',
+    shortTitle: 'Glass Wave Mesh',
+    domain: 'shaderlab.dev',
+    dims: '1440 × 1440',
+    isShaderMesh: true,
+    alt: 'Iridescent Glass Wave Mesh',
+    region: ['Global', 'USA', 'Spain', 'Argentina', 'Mexico'],
+    recency: 'Past day',
+  },
+};
+
+export const IMAGE_GALLERY: MediaAsset[] = [
+  MEDIA_ASSETS.aurora,
+  MEDIA_ASSETS.glass,
+  MEDIA_ASSETS.nebula,
+  MEDIA_ASSETS.tokyo,
+  MEDIA_ASSETS.glacier,
+  MEDIA_ASSETS.desert,
+  MEDIA_ASSETS.mesh,
+];
+
+export const SEARCH_SUGGESTIONS = [
+  { text: 'rust async traits 2026', type: 'recent' as const, icon: 'history' },
+  { text: 'rust async runtime tokio vs smol', type: 'suggestion' as const, icon: 'search' },
+  { text: '!crates tokio-tungstenite', type: 'bang' as const, icon: 'bolt', prefix: '!crates', rest: 'tokio-tungstenite' },
+  { text: 'rust async book pin and unpin', type: 'suggestion' as const, icon: 'search' },
+];
+
+export const QUICK_SHORTCUTS = [
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    domain: 'youtube.com',
+    externalUrl: 'https://www.youtube.com',
+    icon: 'play_circle',
+    iconColor: 'text-brand-pink',
+    filled: true,
+    route: 'videos' as const,
+    query: 'youtube',
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    domain: 'github.com',
+    externalUrl: 'https://github.com',
+    icon: 'code',
+    iconColor: 'text-light-primary dark:text-electric-blue',
+    filled: false,
+    route: 'search' as const,
+    query: 'github rust',
+  },
+  {
+    id: 'wikipedia',
+    label: 'Wikipedia',
+    domain: 'wikipedia.org',
+    externalUrl: 'https://www.wikipedia.org',
+    icon: 'public',
+    iconColor: 'text-light-on-surface dark:text-dark-on-surface',
+    filled: false,
+    route: 'search' as const,
+    query: 'wikipedia',
+  },
+  {
+    id: 'rustbook',
+    label: 'Rust Book',
+    domain: 'doc.rust-lang.org',
+    externalUrl: 'https://doc.rust-lang.org/book/',
+    icon: 'menu_book',
+    iconColor: 'text-brand-purple',
+    filled: false,
+    route: 'reader' as const,
+    articleId: 'memory-safety',
+  },
+];
+
+export const WEB_RESULTS: WebResultItem[] = [
+  {
+    id: 'rust-lang',
+    displayUrl: 'https://www.rust-lang.org',
+    url: 'https://www.rust-lang.org',
+    title: 'Rust Programming Language',
+    snippet:
+      'A language empowering everyone to build reliable and efficient software. Memory-safe, blazingly fast, and thread-safe without a runtime or garbage collector.',
+    keywords: ['rust', 'programming', 'language', 'memory', 'safety'],
+    articleId: 'memory-safety',
+    route: 'reader',
+  },
+  {
+    id: 'rust-book',
+    displayUrl: 'doc.rust-lang.org › book',
+    url: 'https://doc.rust-lang.org/book/',
+    title: 'The Rust Programming Language — Official Book',
+    snippet:
+      'Learn Rust from the ground up: ownership, borrowing, structs, enums, error handling, generics, traits, and fearless concurrency.',
+    keywords: ['rust', 'book', 'ownership', 'borrowing', 'concurrency', 'async'],
+    articleId: 'pin-unpin',
+    route: 'reader',
+  },
+  {
+    id: 'crates-io',
+    displayUrl: 'crates.io',
+    url: 'https://crates.io/',
+    title: 'crates.io: Rust Package Registry',
+    snippet:
+      'Instantly publish your crates and install community libraries with Cargo. Explore trending packages like serde, tokio, axum, and clap.',
+    keywords: ['crates', 'cargo', 'tokio', 'serde', 'axum', 'packages'],
+    articleId: 'zero-knowledge-sync',
+    route: 'reader',
+  },
+  {
+    id: 'github-rust',
+    displayUrl: 'github.com › rust-lang › rust',
+    url: 'https://github.com/rust-lang/rust',
+    title: 'rust-lang/rust: Empowering everyone to build reliable software',
+    snippet:
+      'Source repository for the Rust compiler (rustc), standard library, and language RFCs. Over 102k stars and 5,100 contributors.',
+    keywords: ['github', 'rust', 'compiler', 'rustc', 'repository'],
+    articleId: 'rust-184',
+    route: 'reader',
+  },
+  {
+    id: 'rust-blog',
+    displayUrl: 'blog.rust-lang.org › 2026 › releases',
+    url: 'https://blog.rust-lang.org/2026/releases/1.84.0',
+    title: 'Announcing Rust 1.84.0 — Async Closures & Diagnostic Polish',
+    snippet:
+      'The Rust team is happy to announce a new version of Rust featuring stabilized async closures, faster incremental linking, and cleaner trait solver errors.',
+    keywords: ['rust', '1.84', 'async', 'closures', 'release', 'blog'],
+    articleId: 'rust-184',
+    route: 'reader',
+  },
+];
+
+export const NEWS_STORIES: NewsItem[] = [
+  {
+    id: 'story-rust-184',
+    source: 'Rust Foundation Blog',
+    timeAgo: '2 hours ago',
+    title: 'Rust 1.84.0 Ships With Stabilized Async Closures and Faster Incremental Builds',
+    snippet:
+      'The latest release streamlines async trait ergonomics and cuts debug linking times by up to 28% on large workspace crates.',
+    mediaKey: 'mesh',
+    alt: 'Abstract glowing systems architecture waves',
+    featured: true,
+    articleId: 'rust-184',
+  },
+  {
+    id: 'story-linux-kernel',
+    source: 'LWN.net',
+    timeAgo: '6 hours ago',
+    title: 'Linux 6.13 Expands Rust Driver Abstractions for PCI and Platform Devices',
+    snippet:
+      'Kernel maintainers merged safe bindings for DMA buffers and device-managed allocations, opening the door for production GPU and NVMe drivers.',
+    mediaKey: 'glass',
+    alt: 'Modern glass architecture representing structured kernel modules',
+    articleId: 'linux-kernel',
+  },
+  {
+    id: 'story-cargo-cache',
+    source: 'Ars Technica',
+    timeAgo: '1 day ago',
+    title: 'Why Cloud Infrastructure Teams Are Rewriting Core Proxies in Rust',
+    snippet:
+      'Predictable tail latency and zero garbage-collection pauses continue to drive migration from legacy C++ and Go networking services.',
+    mediaKey: 'tokyo',
+    alt: 'Neon city lights reflecting on rain-slicked streets',
+    articleId: 'memory-safety',
+  },
+  {
+    id: 'story-wasm-component',
+    source: 'InfoQ',
+    timeAgo: '3 days ago',
+    title: 'WebAssembly Component Model Gains First-Class Tooling in Cargo',
+    snippet:
+      'New WASI 0.2 targets let developers compile sandboxed plugins directly from standard Rust crates without external glue scripts.',
+    mediaKey: 'nebula',
+    alt: 'Deep space nebula symbolizing distributed edge computing',
+    articleId: 'zero-knowledge-sync',
+  },
+];
+
+export const TRENDING_TOPICS = [
+  { id: 'topic-184', title: 'Rust 1.84.0 Release', count: '142 articles this week', query: 'Rust 1.84.0 async closures' },
+  { id: 'topic-kernel', title: 'Rust in Linux Kernel', count: '89 articles this week', query: 'Linux 6.13 Rust drivers' },
+  { id: 'topic-wasi', title: 'WASI 0.2 & Cargo', count: '54 articles this week', query: 'WebAssembly Component Model Cargo' },
+];
+
+export const VIDEO_RESULTS: VideoItem[] = [
+  {
+    id: 'video-1',
+    title: 'Rust Ownership, Borrowing & Lifetimes Explained Clearly',
+    channel: 'Jon Gjengset',
+    views: '412K views',
+    age: '3 months ago',
+    platform: 'YouTube',
+    duration: '24:18',
+    durationMinutes: 24.3,
+    mediaKey: 'mesh',
+    alt: 'Rust Ownership and Lifetimes Deep Dive thumbnail',
+    summary: 'Walks through stack vs heap ownership, move semantics, shared and mutable borrows, and lifetime elision rules with live compiler diagnostics.',
+  },
+  {
+    id: 'video-2',
+    title: 'Build a Zero-Allocation HTTP/3 Proxy With Tokio & Hyper',
+    channel: 'No Boilerplate',
+    views: '189K views',
+    age: '2 weeks ago',
+    platform: 'YouTube',
+    duration: '18:45',
+    durationMinutes: 18.75,
+    mediaKey: 'glass',
+    alt: 'Building a High-Throughput HTTP Server in Rust thumbnail',
+    summary: 'Demonstrates streaming QUIC frames through pre-allocated ring buffers with backpressure and minimal memory overhead.',
+  },
+  {
+    id: 'video-3',
+    title: 'RustConf Keynote: Async Closures & The 2026 Language Roadmap',
+    channel: 'Rust Foundation',
+    views: '96K views',
+    age: '5 days ago',
+    platform: 'Vimeo',
+    duration: '42:10',
+    durationMinutes: 42.16,
+    mediaKey: 'tokyo',
+    alt: 'RustConf 2026 Keynote thumbnail',
+    summary: 'Reviews the stabilization of async closures, trait solver improvements, and upcoming ergonomics milestones for Rust 2026.',
+  },
+  {
+    id: 'video-4',
+    title: 'Embedded Rust in 10 Minutes: Embassy Async on RP2040',
+    channel: 'Low Level Learning',
+    views: '254K views',
+    age: '1 month ago',
+    platform: 'YouTube',
+    duration: '09:34',
+    durationMinutes: 9.56,
+    mediaKey: 'nebula',
+    alt: 'Rust for Embedded Systems thumbnail',
+    summary: 'Flashes a dual-core RP2040 board running cooperative async tasks with zero heap allocations and hardware timer interrupts.',
+  },
+  {
+    id: 'video-5',
+    title: 'Idiomatic Error Handling: anyhow vs thiserror in Production',
+    channel: "Let's Get Rusty",
+    views: '138K views',
+    age: '4 months ago',
+    platform: 'YouTube',
+    duration: '14:52',
+    durationMinutes: 14.86,
+    mediaKey: 'glacier',
+    alt: 'Error Handling in Rust thumbnail',
+    summary: 'Contrasts typed library errors with application context chains and shows clean conversion patterns across crate boundaries.',
+  },
+  {
+    id: 'video-6',
+    title: 'Scaling Rust Monorepos With Cargo Workspaces & Nextest',
+    channel: 'Jeremy Chone',
+    views: '74K views',
+    age: '6 weeks ago',
+    platform: 'YouTube',
+    duration: '21:06',
+    durationMinutes: 21.1,
+    mediaKey: 'aurora',
+    alt: 'Cargo Workspaces & Monorepos thumbnail',
+    summary: 'Covers workspace dependency inheritance, parallel test execution with nextest, and incremental Docker caching.',
+  },
+];
+
+export const READER_ARTICLES: Record<string, ReaderArticle> = {
+  'memory-safety': {
+    id: 'memory-safety',
+    domain: 'blog.rust-lang.org',
+    url: 'rustnet://reader?url=blog.rust-lang.org/memory-safety',
+    readTime: '6 min read',
+    adsStripped: 14,
+    title: 'Fearless Concurrency & Memory Safety Without a Garbage Collector',
+    paragraphs: [
+      'Modern systems software demands predictable latency alongside strict memory safety. Traditional languages force a trade-off: manual memory management invites use-after-free bugs, while tracing garbage collectors introduce unpredictable pause times.',
+      'Rust resolves this tension at compile time through its ownership and borrowing model. Every value has a single owner, and references must obey strict aliasing rules—either multiple immutable readers or a single mutable writer, never both simultaneously.',
+      'Because these invariants are verified before a single machine instruction executes, data races become compile-time errors rather than production incidents.',
+    ],
+    codeSnippet: `fn process_buffer(data: &mut Vec<u8>) {\n    data.retain(|&b| b != 0);\n}`,
+    summaryBullets: [
+      'Ownership enforces one owner per allocation, eliminating use-after-free without GC pauses.',
+      'Borrow checker prevents data races at compile time via exclusive mutable references.',
+      'Zero-cost abstractions keep runtime performance identical to hand-tuned C++.',
+    ],
+    savedMinutes: 'Saved 5m 15s',
+    quickAnswers: {
+      ownership:
+        'Ownership means each heap allocation has exactly one variable responsible for freeing it when that variable leaves scope—no manual free() or GC needed.',
+      cpp: 'Unlike C++ smart pointers where dangling references can still compile, Rust rejects invalid lifetimes during compilation with zero runtime overhead.',
+    },
+  },
+  'rust-184': {
+    id: 'rust-184',
+    domain: 'blog.rust-lang.org',
+    url: 'rustnet://reader?url=blog.rust-lang.org/2026/releases/1.84.0',
+    readTime: '5 min read',
+    adsStripped: 9,
+    title: 'Announcing Rust 1.84.0 — Async Closures & Diagnostic Polish',
+    paragraphs: [
+      'Rust 1.84.0 introduces stabilized async closures, making it straightforward to pass asynchronous callbacks that borrow from their environment without awkward boxed-future boilerplate.',
+      'The release also ships faster incremental linking across large Cargo workspaces, reducing debug iteration cycles by up to 28% on Linux and macOS targets.',
+      'Trait solver error messages now highlight the exact missing bound and suggest concrete imports, shortening onboarding time for complex generic code.',
+    ],
+    codeSnippet: `async fn run_all<F>(f: F) where F: AsyncFn(&str) {\n    f("rustnet").await;\n}`,
+    summaryBullets: [
+      'Stabilized AsyncFn closures remove lifetime friction when borrowing inside async callbacks.',
+      'Incremental linker upgrades cut debug rebuild times by up to 28% on large workspaces.',
+      'Updated diagnostics point directly to missing trait bounds and suggested imports.',
+    ],
+    savedMinutes: 'Saved 4m 10s',
+    quickAnswers: {
+      ownership:
+        'Async closures can borrow captured references across await points while letting the borrow checker verify that no alias mutates the value concurrently.',
+      cpp: 'Compared with C++20 coroutine lambdas that risk dangling captures by reference, Rust statically rejects async closures that outlive their borrowed inputs.',
+    },
+  },
+  'pin-unpin': {
+    id: 'pin-unpin',
+    domain: 'doc.rust-lang.org',
+    url: 'rustnet://reader?url=doc.rust-lang.org/book/pin-unpin',
+    readTime: '6 min read',
+    adsStripped: 11,
+    title: 'Async Rust: Understanding Pin and Unpin',
+    paragraphs: [
+      'Async functions compile into state machines that may hold self-referential pointers across await points. Moving such a future in memory would silently invalidate its internal pointers.',
+      'Pin<P> encodes a type-level guarantee that the referenced value will remain at a fixed memory address until it is dropped, preventing unsafe moves in safe Rust.',
+      'Most everyday types implement Unpin automatically, meaning they remain freely movable even when wrapped inside a Pin pointer.',
+    ],
+    codeSnippet: `use std::pin::pin;\nlet fut = pin!(fetch_headers());\n// Guaranteed not to move in memory until dropped.`,
+    summaryBullets: [
+      'Self-referential futures cannot safely relocate in memory after polling begins.',
+      'Pin<P> prevents safe code from obtaining a bare &mut T that could swap or move the value.',
+      'Types that implement Unpin opt out of immobility restrictions automatically.',
+    ],
+    savedMinutes: 'Saved 5m 00s',
+    quickAnswers: {
+      ownership:
+        'Ownership stays with the pinned container; Pin only restricts obtaining an unrestricted mutable reference that could move the value out.',
+      cpp: 'Whereas C++ requires manual deleted move constructors and discipline, Rust encodes pinning guarantees directly in the type system.',
+    },
+  },
+  'zero-knowledge-sync': {
+    id: 'zero-knowledge-sync',
+    domain: 'engineering.rustnet.dev',
+    url: 'rustnet://reader?url=engineering.rustnet.dev/zero-knowledge-sync',
+    readTime: '8 min read',
+    adsStripped: 18,
+    title: 'Zero-Knowledge Browser Sync Architecture',
+    paragraphs: [
+      'Synchronizing bookmarks, passwords, and tabs across devices should never require trusting a cloud provider with plaintext browsing data.',
+      'RustNet derives a device vault key locally using Argon2id and encrypts every record with AES-256-GCM before transmission. Sync relays only ever observe opaque ciphertext blobs.',
+      'Conflict resolution happens deterministically on-device via signed CRDT timestamps, keeping your recovery phrase the sole root of trust.',
+    ],
+    codeSnippet: `let sealed = cipher.encrypt(&nonce, record_bytes.as_ref())?;\nrelay.upload_blob(&record_id, &sealed).await?;`,
+    summaryBullets: [
+      'Vault keys are derived locally from the user recovery phrase via Argon2id.',
+      'Every synced record is sealed with AES-256-GCM before leaving the browser.',
+      'Deterministic CRDT merge avoids central servers inspecting browsing metadata.',
+    ],
+    savedMinutes: 'Saved 6m 45s',
+    quickAnswers: {
+      ownership:
+        'Key material stays exclusively inside zeroized memory buffers owned by the local browser process and is cleared on lock.',
+      cpp: 'Rust memory safety and zeroize-on-drop traits eliminate whole classes of lingering key leaks common in manual C++ buffers.',
+    },
+  },
+  'linux-kernel': {
+    id: 'linux-kernel',
+    domain: 'lwn.net',
+    url: 'rustnet://reader?url=lwn.net/articles/linux-613-rust-pci',
+    readTime: '7 min read',
+    adsStripped: 6,
+    title: 'Linux 6.13 Expands Rust Driver Abstractions for PCI and Platform Devices',
+    paragraphs: [
+      'Kernel 6.13 introduces safe Rust wrappers around PCI configuration space, DMA buffers, and device-managed allocations, removing large swathes of boilerplate unsafe code.',
+      'Driver authors can now express resource lifetimes directly in function signatures, ensuring registers and IRQ handlers are released automatically when a device unbinds.',
+      'Maintainers emphasize incremental adoption: Rust drivers coexist cleanly alongside established C subsystems without rewriting core schedulers.',
+    ],
+    summaryBullets: [
+      'PCI and platform device bindings bring type-safe DMA allocation into Linux 6.13.',
+      'RAII drop guards automatically unmap hardware resources on device detach.',
+      'Incremental integration lets new drivers adopt Rust alongside existing C subsystems.',
+    ],
+    savedMinutes: 'Saved 5m 40s',
+    quickAnswers: {
+      ownership:
+        'Device ownership ties the lifetime of mapped MMIO buffers to the active driver instance so stale callbacks cannot touch freed hardware memory.',
+      cpp: 'Kernel C relies on goto cleanup labels; Rust guarantees deterministic resource cleanup without runtime overhead or exceptions.',
+    },
+  },
+};
+
+export const INITIAL_BANGS: BangItem[] = [
+  { id: 'yt', prefix: '!yt', name: 'YouTube', template: 'https://www.youtube.com/results?search_query={q}', enabled: true },
+  { id: 'gh', prefix: '!gh', name: 'GitHub', template: 'https://github.com/search?q={q}', enabled: true },
+  { id: 'w', prefix: '!w', name: 'Wikipedia', template: 'https://en.wikipedia.org/wiki/Special:Search?search={q}', enabled: true },
+  { id: 'r', prefix: '!r', name: 'Rust Std Docs', template: 'https://doc.rust-lang.org/std/index.html?search={q}', enabled: true },
+  { id: 'crates', prefix: '!crates', name: 'crates.io', template: 'https://crates.io/search?q={q}', enabled: true },
+  { id: 'mdn', prefix: '!mdn', name: 'MDN Web Docs', template: 'https://developer.mozilla.org/en-US/search?q={q}', enabled: true },
+];
+
+export const INITIAL_BOOKMARKS: BookmarkItem[] = [
+  { id: 'bm-1', title: 'The Rust Programming Language', url: 'https://doc.rust-lang.org/book/', folder: 'Rust Docs', icon: 'menu_book' },
+  { id: 'bm-2', title: 'crates.io — Rust Package Registry', url: 'https://crates.io/', folder: 'Rust Docs', icon: 'inventory_2' },
+  { id: 'bm-3', title: 'GitHub — rust-lang/rust', url: 'https://github.com/rust-lang/rust', folder: 'Repositories', icon: 'terminal' },
+  { id: 'bm-4', title: 'Tailwind CSS Documentation', url: 'https://tailwindcss.com/docs', folder: 'Design', icon: 'palette' },
+];
+
+export const INITIAL_READING_LIST: ReadingListItem[] = [
+  {
+    id: 'rl-1',
+    title: 'Async Rust: Understanding Pin and Unpin',
+    source: 'blog.rust-lang.org',
+    readTime: '6 min read',
+    url: 'rustnet://reader?url=doc.rust-lang.org/book/pin-unpin',
+    articleId: 'pin-unpin',
+  },
+  {
+    id: 'rl-2',
+    title: 'Zero-Knowledge Browser Sync Architecture',
+    source: 'engineering.rustnet.dev',
+    readTime: '8 min read',
+    url: 'rustnet://reader?url=engineering.rustnet.dev/zero-knowledge-sync',
+    articleId: 'zero-knowledge-sync',
+  },
+];
+
+export const INITIAL_DOWNLOADS: DownloadItem[] = [
+  {
+    id: 'dl-active',
+    filename: 'rust-1.84.0-x86_64-unknown-linux-gnu.tar.gz',
+    url: 'https://static.rust-lang.org/dist/rust-1.84.0-x86_64-unknown-linux-gnu.tar.gz',
+    domain: 'static.rust-lang.org',
+    sizeLabel: '315 MB',
+    totalMb: 315,
+    downloadedMb: 214,
+    speedMbps: 18.4,
+    status: 'downloading',
+    timestamp: 'In progress',
+    icon: 'downloading',
+    sha256Verified: false,
+  },
+  {
+    id: 'dl-1',
+    filename: 'rustnet-browser-v2.4.1-linux-x64.AppImage',
+    url: 'https://releases.rustnet.dev/rustnet-browser-v2.4.1-linux-x64.AppImage',
+    domain: 'releases.rustnet.dev',
+    sizeLabel: '84.2 MB',
+    totalMb: 84.2,
+    downloadedMb: 84.2,
+    speedMbps: 0,
+    status: 'completed',
+    timestamp: 'Today, 14:12',
+    icon: 'package_2',
+    sha256Verified: true,
+  },
+  {
+    id: 'dl-2',
+    filename: 'alata-instrument-font-bundle.zip',
+    url: 'https://fonts.google.com/download/alata-instrument-font-bundle.zip',
+    domain: 'fonts.google.com',
+    sizeLabel: '4.8 MB',
+    totalMb: 4.8,
+    downloadedMb: 4.8,
+    speedMbps: 0,
+    status: 'completed',
+    timestamp: 'Today, 11:40',
+    icon: 'folder_zip',
+    sha256Verified: true,
+  },
+  {
+    id: 'dl-3',
+    filename: 'tokio-async-runtime-cheatsheet.pdf',
+    url: 'https://tokio.rs/assets/tokio-async-runtime-cheatsheet.pdf',
+    domain: 'tokio.rs',
+    sizeLabel: '1.2 MB',
+    totalMb: 1.2,
+    downloadedMb: 1.2,
+    speedMbps: 0,
+    status: 'completed',
+    timestamp: 'Yesterday',
+    icon: 'description',
+    sha256Verified: true,
+  },
+];
+
+export const INITIAL_HISTORY: HistoryItem[] = [
+  {
+    id: 'hist-1',
+    time: '14:28',
+    title: 'The Rust Programming Language — Chapter 4: Ownership',
+    url: 'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html',
+    route: 'reader',
+    articleId: 'memory-safety',
+  },
+  {
+    id: 'hist-2',
+    time: '14:15',
+    title: 'tokio — crates.io: Rust Package Registry',
+    url: 'https://crates.io/crates/tokio',
+    route: 'search',
+    query: 'tokio async runtime',
+  },
+  {
+    id: 'hist-3',
+    time: '13:52',
+    title: 'rust-lang/rust: Empowering everyone to build reliable software',
+    url: 'https://github.com/rust-lang/rust',
+    route: 'reader',
+    articleId: 'rust-184',
+  },
+  {
+    id: 'hist-4',
+    time: '12:10',
+    title: 'Rust (programming language) — Wikipedia',
+    url: 'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+    route: 'search',
+    query: 'rust programming language',
+  },
+];
+
+export const INITIAL_EXTENSIONS: ExtensionItem[] = [
+  {
+    id: 'ext-bitwarden',
+    name: 'Bitwarden Password Manager',
+    version: 'v2026.12.0 · Verified',
+    description: 'Encrypted vault autofill and passkey support synced across your RustNet profile.',
+    accessLabel: 'Access: On all sites',
+    enabled: true,
+    icon: 'vpn_key',
+    permissions: ['Read and change data on all sites', 'Access browser clipboard', 'Use WebAuthn passkeys'],
+    accentActive: true,
+  },
+  {
+    id: 'ext-react',
+    name: 'React Developer Tools',
+    version: 'v5.3.1 · Verified',
+    description: 'Inspect component hierarchies, props, state, and render flamegraphs in DevTools.',
+    accessLabel: 'Access: On click',
+    enabled: true,
+    icon: 'code',
+    permissions: ['Inspect active tab DOM', 'Read React fiber tree on click'],
+    accentActive: false,
+  },
+  {
+    id: 'ext-darkreader',
+    name: 'Dark Reader',
+    version: 'v4.9.88 · Verified',
+    description: 'Dynamic dark theme generator for legacy websites that lack native dark mode.',
+    accessLabel: 'Access: Specific sites',
+    enabled: false,
+    icon: 'dark_mode',
+    permissions: ['Inject CSS stylesheets on allowlisted sites', 'Persist per-site contrast profiles'],
+    accentActive: false,
+  },
+  {
+    id: 'ext-rustdocs',
+    name: 'Rust Docs Helper',
+    version: 'v1.4.2 · Verified',
+    description: 'Instant trait-method jump and crate version switcher on docs.rs and stdlib.',
+    accessLabel: 'Access: docs.rs',
+    enabled: true,
+    icon: 'menu_book',
+    permissions: ['Enhance pages on docs.rs and doc.rust-lang.org', 'Read local crate bookmarks'],
+    accentActive: true,
+  },
+];
+
+export const STORE_EXTENSIONS = [
+  {
+    id: 'ext-ublock-lite',
+    name: 'uBlock Origin Lite',
+    version: 'v2026.9.2 · Verified',
+    description: 'Declarative content blocker preset tuned for minimal memory usage.',
+    icon: 'shield',
+    accessLabel: 'Access: On all sites',
+  },
+  {
+    id: 'ext-refined-github',
+    name: 'Refined GitHub',
+    version: 'v26.11.4 · Verified',
+    description: 'Adds keyboard shortcuts, diff highlights, and streamlined PR navigation on GitHub.',
+    icon: 'terminal',
+    accessLabel: 'Access: github.com',
+  },
+];
+
+export const BROWSER_IMPORT_DATA = {
+  chrome: { label: 'Chrome', pw: '142 logins', hist: '1,840 entries', bm: '96 items', af: '12 profiles', pwCount: 142, histCount: 1840, bmCount: 96, afCount: 12 },
+  firefox: { label: 'Firefox', pw: '89 logins', hist: '920 entries', bm: '64 items', af: '5 profiles', pwCount: 89, histCount: 920, bmCount: 64, afCount: 5 },
+  brave: { label: 'Brave', pw: '54 logins', hist: '610 entries', bm: '41 items', af: '3 profiles', pwCount: 54, histCount: 610, bmCount: 41, afCount: 3 },
+  edge: { label: 'Edge', pw: '31 logins', hist: '405 entries', bm: '28 items', af: '4 profiles', pwCount: 31, histCount: 405, bmCount: 28, afCount: 4 },
+};
+
+export const PASSWORD_VAULT_ITEMS: PasswordEntry[] = [
+  { id: 'pw-1', domain: 'github.com', username: 'mateo@rustnet.dev', secret: 'rN#9kP2!xQ8v' },
+  { id: 'pw-2', domain: 'crates.io', username: 'mateo-dev', secret: 'cR@7mL4!zT2w' },
+];
+
+export const BLOCKED_DOMAINS = [
+  'metrics.doubleclick.net',
+  'beacon.scorecardresearch.com',
+  'pixel.rubiconproject.com',
+];
+
+export const RECOVERY_WORDS = [
+  'harbor', 'vector', 'quartz', 'cipher',
+  'timber', 'beacon', 'cobalt', 'linen',
+  'orbit', 'falcon', 'atlas', 'signal',
+];

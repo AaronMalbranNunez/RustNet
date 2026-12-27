@@ -1,0 +1,769 @@
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { I18N } from '../data/i18n';
+import {
+  INITIAL_BANGS,
+  INITIAL_BOOKMARKS,
+  INITIAL_DOWNLOADS,
+  INITIAL_EXTENSIONS,
+  INITIAL_HISTORY,
+  INITIAL_READING_LIST,
+  READER_ARTICLES,
+} from '../data/seedData';
+import { extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
+import type {
+  BangItem,
+  BookmarkItem,
+  BrowserTab,
+  DownloadItem,
+  ExtensionItem,
+  HistoryEntryPoint,
+  HistoryItem,
+  LangCode,
+  PrivacySettings,
+  ReadingListItem,
+  RouteId,
+  ShieldsState,
+  SyncSettings,
+} from '../types/rustnet';
+
+interface NavigateOptions {
+  query?: string;
+  articleId?: string;
+  newTab?: boolean;
+  isPrivate?: boolean;
+  title?: string;
+  pushHistory?: boolean;
+}
+
+interface BrowserContextValue {
+  lang: LangCode;
+  setLang: (lang: LangCode) => void;
+  t: (key: string) => string;
+  isDark: boolean;
+  toggleTheme: () => void;
+  tabs: BrowserTab[];
+  activeTabId: string;
+  activeTab: BrowserTab;
+  selectTab: (id: string) => void;
+  addNewTab: (options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => void;
+  closeTab: (id: string) => void;
+  navigate: (route: RouteId, options?: NavigateOptions) => void;
+  goBack: () => void;
+  goForward: () => void;
+  reloadTab: () => void;
+  submitOmnibox: (raw: string) => void;
+  shieldsOpen: boolean;
+  setShieldsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  shields: ShieldsState;
+  toggleShieldField: (field: keyof Pick<ShieldsState, 'siteEnabled' | 'blockTrackers' | 'httpsUpgrade' | 'blockFingerprinting'>) => void;
+  privacy: PrivacySettings;
+  updatePrivacy: (patch: Partial<PrivacySettings>) => void;
+  resetAllPreferences: () => void;
+  sync: SyncSettings;
+  toggleSync: (field: keyof SyncSettings) => void;
+  bangs: BangItem[];
+  toggleBang: (id: string) => void;
+  addBang: (bang: Omit<BangItem, 'id' | 'enabled' | 'isCustom'>) => void;
+  deleteBang: (id: string) => void;
+  bookmarks: BookmarkItem[];
+  addBookmark: (bm: Omit<BookmarkItem, 'id'>) => void;
+  deleteBookmark: (id: string) => void;
+  readingList: ReadingListItem[];
+  saveToReadingList: (item: Omit<ReadingListItem, 'id'>) => void;
+  removeReadingItem: (id: string) => void;
+  downloads: DownloadItem[];
+  toggleDownloadPause: (id: string) => void;
+  cancelDownload: (id: string) => void;
+  clearDownloads: () => void;
+  historyItems: HistoryItem[];
+  removeHistoryItem: (id: string) => void;
+  clearHistory: () => void;
+  clearAllBrowsingData: () => void;
+  extensions: ExtensionItem[];
+  devMode: boolean;
+  setDevMode: (val: boolean) => void;
+  toggleExtension: (id: string) => void;
+  installExtension: (ext: ExtensionItem) => void;
+  countryFilter: string;
+  setCountryFilter: (val: string) => void;
+  dateFilter: string;
+  setDateFilter: (val: string) => void;
+  toast: string | null;
+  showToast: (msg: string) => void;
+  reloadPulse: number;
+  activeDomain: string;
+  currentBlockedCount: number;
+}
+
+const DEFAULT_PRIVACY: PrivacySettings = {
+  blockingLevel: 'aggressive',
+  httpsOnly: true,
+  antiFingerprint: true,
+  preventWebRtc: true,
+  stripTrackingParams: true,
+  privateInstantAnswers: true,
+  totalBlockedAllTime: 14290,
+};
+
+const DEFAULT_SHIELDS: ShieldsState = {
+  siteEnabled: true,
+  blockTrackers: true,
+  httpsUpgrade: true,
+  blockFingerprinting: true,
+  trackersBlocked: 128,
+  scriptsBlocked: 14,
+  fingerprintsBlocked: 3,
+};
+
+const DEFAULT_SYNC: SyncSettings = {
+  passwords: true,
+  history: true,
+  bookmarks: true,
+  openTabs: false,
+};
+
+function getRouteMeta(route: RouteId, query?: string, articleId?: string): { title: string; icon: string; url: string } {
+  const q = (query || 'rust programming language').trim();
+  const encQ = encodeURIComponent(q).replace(/%20/g, '+');
+  switch (route) {
+    case 'newtab':
+      return { title: 'New Tab', icon: 'travel_explore', url: 'rustnet://newtab' };
+    case 'private':
+      return { title: 'Private Tab', icon: 'visibility_off', url: 'rustnet://private' };
+    case 'search':
+      return { title: q, icon: 'search', url: `https://rustnet.search/q?text=${encQ}` };
+    case 'images':
+      return { title: `${q} — Images`, icon: 'image', url: `https://rustnet.search/images?q=${encQ}` };
+    case 'news':
+      return { title: `${q} — News`, icon: 'newspaper', url: `https://rustnet.search/news?q=${encQ}` };
+    case 'videos':
+      return { title: `${q} — Videos`, icon: 'play_circle', url: `https://rustnet.search/videos?q=${encQ}` };
+    case 'reader': {
+      const art = READER_ARTICLES[articleId || 'memory-safety'] || READER_ARTICLES['memory-safety'];
+      return {
+        title: `Reader — ${art.id === 'memory-safety' ? 'Memory Safety in Rust' : art.title}`,
+        icon: 'auto_stories',
+        url: art.url,
+      };
+    }
+    case 'tools':
+      return { title: 'Power Tools', icon: 'handyman', url: 'rustnet://tools' };
+    case 'settings-privacy':
+      return { title: 'Settings — Privacy & Shields', icon: 'settings', url: 'rustnet://settings/privacy' };
+    case 'settings-account':
+      return { title: 'Account & Browser Import', icon: 'person', url: 'rustnet://settings/account' };
+    case 'settings-extensions':
+      return { title: 'Extensions Manager', icon: 'extension', url: 'rustnet://extensions' };
+    case 'settings-bookmarks':
+      return { title: 'Bookmarks & Reading', icon: 'bookmarks', url: 'rustnet://bookmarks' };
+    case 'settings-bangs':
+      return { title: 'Settings — Bangs & Shortcuts', icon: 'bolt', url: 'rustnet://settings/bangs' };
+    case 'settings-downloads':
+      return { title: 'Downloads & History', icon: 'folder_open', url: 'rustnet://downloads' };
+  }
+}
+
+function makeTab(id: string, route: RouteId, query = 'rust programming language', articleId = 'memory-safety', isPrivate = false): BrowserTab {
+  const meta = getRouteMeta(route, query, articleId);
+  const entry: HistoryEntryPoint = { route, url: meta.url, query, articleId, title: meta.title };
+  return {
+    id,
+    title: meta.title,
+    icon: meta.icon,
+    route,
+    url: meta.url,
+    query,
+    articleId,
+    isPrivate,
+    history: [entry],
+    historyIndex: 0,
+  };
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const BrowserContext = createContext<BrowserContextValue | null>(null);
+
+export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [lang, setLangState] = useState<LangCode>(() => {
+    const saved = localStorage.getItem('rustnet_lang');
+    return saved && saved in I18N ? (saved as LangCode) : 'en';
+  });
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    const saved = localStorage.getItem('rustnet_theme');
+    return saved ? saved === 'dark' : true;
+  });
+
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => [
+    makeTab('tab-1', 'newtab', 'rust async'),
+    makeTab('tab-2', 'reader', 'rust programming language', 'memory-safety'),
+    makeTab('tab-3', 'search', 'crates.io — tokio'),
+  ]);
+  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
+
+  const [shieldsOpen, setShieldsOpen] = useState(false);
+  const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
+  const [privacy, setPrivacy] = useState<PrivacySettings>(() => readJson('rustnet_privacy', DEFAULT_PRIVACY));
+  const [sync, setSync] = useState<SyncSettings>(() => readJson('rustnet_sync', DEFAULT_SYNC));
+  const [bangs, setBangs] = useState<BangItem[]>(() => readJson('rustnet_bangs', INITIAL_BANGS));
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson('rustnet_bookmarks', INITIAL_BOOKMARKS));
+  const [readingList, setReadingList] = useState<ReadingListItem[]>(() => readJson('rustnet_reading_list', INITIAL_READING_LIST));
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() => INITIAL_DOWNLOADS);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
+  const [extensions, setExtensions] = useState<ExtensionItem[]>(() => readJson('rustnet_extensions', INITIAL_EXTENSIONS));
+  const [devMode, setDevMode] = useState(false);
+
+  const [countryFilter, setCountryFilter] = useState('Global');
+  const [dateFilter, setDateFilter] = useState('Any time');
+  const [toast, setToast] = useState<string | null>(null);
+  const [reloadPulse, setReloadPulse] = useState(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Apply theme class to document root
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    localStorage.setItem('rustnet_theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
+
+  // Apply language
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    localStorage.setItem('rustnet_lang', lang);
+  }, [lang]);
+
+  // Persist user data locally
+  useEffect(() => {
+    localStorage.setItem('rustnet_shields', JSON.stringify(shields));
+  }, [shields]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_privacy', JSON.stringify(privacy));
+  }, [privacy]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_sync', JSON.stringify(sync));
+  }, [sync]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_bangs', JSON.stringify(bangs));
+  }, [bangs]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_bookmarks', JSON.stringify(bookmarks));
+  }, [bookmarks]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_reading_list', JSON.stringify(readingList));
+  }, [readingList]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_history', JSON.stringify(historyItems));
+  }, [historyItems]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_extensions', JSON.stringify(extensions));
+  }, [extensions]);
+
+  // Gentle simulated active download progress
+  useEffect(() => {
+    const hasActive = downloads.some((d) => d.status === 'downloading');
+    if (!hasActive) return;
+    const timer = window.setInterval(() => {
+      setDownloads((prev) =>
+        prev.map((d) => {
+          if (d.status !== 'downloading') return d;
+          const next = Math.min(d.totalMb, d.downloadedMb + 2.4);
+          if (next >= d.totalMb) {
+            return {
+              ...d,
+              downloadedMb: d.totalMb,
+              speedMbps: 0,
+              status: 'completed',
+              timestamp: 'Just now',
+              icon: 'package_2',
+              sha256Verified: true,
+            };
+          }
+          return { ...d, downloadedMb: Number(next.toFixed(1)) };
+        })
+      );
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [downloads]);
+
+  const setLang = useCallback((next: LangCode) => setLangState(next), []);
+
+  const t = useCallback(
+    (key: string) => {
+      return I18N[lang]?.[key] || I18N.en[key] || key;
+    },
+    [lang]
+  );
+
+  const toggleTheme = useCallback(() => setIsDark((prev) => !prev), []);
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0];
+
+  const selectTab = useCallback((id: string) => {
+    setActiveTabId(id);
+    setShieldsOpen(false);
+  }, []);
+
+  const addNewTab = useCallback((options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => {
+    const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const isPrivate = Boolean(options?.isPrivate);
+    const route = options?.route || (isPrivate ? 'private' : 'newtab');
+    const tab = makeTab(id, route, options?.query || 'rust programming language', options?.articleId || 'memory-safety', isPrivate);
+    setTabs((prev) => [...prev, tab]);
+    setActiveTabId(id);
+    setShieldsOpen(false);
+  }, []);
+
+  const closeTab = useCallback(
+    (id: string) => {
+      setTabs((prev) => {
+        if (prev.length === 1) {
+          const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
+          setActiveTabId(fresh.id);
+          return [fresh];
+        }
+        const idx = prev.findIndex((t) => t.id === id);
+        const next = prev.filter((t) => t.id !== id);
+        if (activeTabId === id) {
+          const neighbor = next[Math.max(0, idx - 1)] || next[0];
+          setActiveTabId(neighbor.id);
+        }
+        return next;
+      });
+    },
+    [activeTabId]
+  );
+
+  const navigate = useCallback(
+    (route: RouteId, options?: NavigateOptions) => {
+      setShieldsOpen(false);
+      if (options?.newTab) {
+        addNewTab({
+          isPrivate: options.isPrivate,
+          route,
+          query: options.query,
+          articleId: options.articleId,
+        });
+        return;
+      }
+
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.id !== activeTabId) return tab;
+          const query = options?.query !== undefined ? options.query : tab.query;
+          const articleId = options?.articleId !== undefined ? options.articleId : tab.articleId;
+          const isPrivate = options?.isPrivate !== undefined ? options.isPrivate : route === 'private' ? true : tab.isPrivate;
+          const meta = getRouteMeta(route, query, articleId);
+          const entry: HistoryEntryPoint = {
+            route,
+            url: meta.url,
+            query,
+            articleId,
+            title: options?.title || meta.title,
+          };
+          const truncated = tab.history.slice(0, tab.historyIndex + 1);
+          const shouldPush = options?.pushHistory !== false;
+          const nextHistory = shouldPush ? [...truncated, entry] : truncated;
+          const nextIndex = shouldPush ? nextHistory.length - 1 : tab.historyIndex;
+
+          // Record history locally ONLY for non-private tabs
+          if (!isPrivate && (route === 'search' || route === 'images' || route === 'news' || route === 'videos' || route === 'reader')) {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            setHistoryItems((hPrev) => {
+              const entryUrl = meta.url;
+              if (hPrev[0]?.url === entryUrl) return hPrev;
+              return [
+                {
+                  id: `hist-${Date.now()}`,
+                  time: `${hh}:${mm}`,
+                  title: entry.title,
+                  url: entryUrl,
+                  route,
+                  articleId,
+                  query,
+                },
+                ...hPrev.slice(0, 29),
+              ];
+            });
+          }
+
+          return {
+            ...tab,
+            route,
+            title: options?.title || meta.title,
+            icon: meta.icon,
+            url: meta.url,
+            query,
+            articleId,
+            isPrivate,
+            history: nextHistory,
+            historyIndex: nextIndex,
+          };
+        })
+      );
+    },
+    [activeTabId, addNewTab]
+  );
+
+  const goBack = useCallback(() => {
+    setShieldsOpen(false);
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== activeTabId || tab.historyIndex <= 0) return tab;
+        const nextIndex = tab.historyIndex - 1;
+        const entry = tab.history[nextIndex];
+        const meta = getRouteMeta(entry.route, entry.query, entry.articleId);
+        return {
+          ...tab,
+          route: entry.route,
+          url: entry.url,
+          title: entry.title || meta.title,
+          icon: meta.icon,
+          query: entry.query || tab.query,
+          articleId: entry.articleId,
+          historyIndex: nextIndex,
+        };
+      })
+    );
+  }, [activeTabId]);
+
+  const goForward = useCallback(() => {
+    setShieldsOpen(false);
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== activeTabId || tab.historyIndex >= tab.history.length - 1) return tab;
+        const nextIndex = tab.historyIndex + 1;
+        const entry = tab.history[nextIndex];
+        const meta = getRouteMeta(entry.route, entry.query, entry.articleId);
+        return {
+          ...tab,
+          route: entry.route,
+          url: entry.url,
+          title: entry.title || meta.title,
+          icon: meta.icon,
+          query: entry.query || tab.query,
+          articleId: entry.articleId,
+          historyIndex: nextIndex,
+        };
+      })
+    );
+  }, [activeTabId]);
+
+  const reloadTab = useCallback(() => {
+    setReloadPulse((n) => n + 1);
+    showToast('Page reloaded with zero trackers');
+  }, [showToast]);
+
+  const submitOmnibox = useCallback(
+    (rawInput: string) => {
+      const value = rawInput.trim();
+      if (!value) return;
+
+      // Internal rustnet:// routes
+      const lower = value.toLowerCase();
+      if (lower === 'rustnet://newtab') return navigate('newtab');
+      if (lower === 'rustnet://private') return navigate('private', { isPrivate: true });
+      if (lower === 'rustnet://tools') return navigate('tools');
+      if (lower.startsWith('rustnet://reader')) {
+        const matched = Object.keys(READER_ARTICLES).find((id) => lower.includes(id));
+        return navigate('reader', { articleId: matched || 'memory-safety' });
+      }
+      if (lower === 'rustnet://settings/privacy') return navigate('settings-privacy');
+      if (lower === 'rustnet://settings/account') return navigate('settings-account');
+      if (lower === 'rustnet://settings/bangs') return navigate('settings-bangs');
+      if (lower === 'rustnet://extensions') return navigate('settings-extensions');
+      if (lower === 'rustnet://bookmarks') return navigate('settings-bookmarks');
+      if (lower === 'rustnet://downloads') return navigate('settings-downloads');
+
+      // Check !bang shortcuts
+      if (value.startsWith('!')) {
+        const [prefix, ...restParts] = value.split(/\s+/);
+        const queryPart = restParts.join(' ');
+        const matchedBang = bangs.find((b) => b.enabled && b.prefix.toLowerCase() === prefix.toLowerCase());
+        if (matchedBang) {
+          const effectiveQuery = queryPart || (prefix.toLowerCase() === '!yt' ? 'rust programming' : matchedBang.name);
+          const targetUrl = matchedBang.template.replace('{q}', encodeURIComponent(effectiveQuery));
+          showToast(`Bang ${matchedBang.prefix} → ${matchedBang.name}`);
+          if (prefix.toLowerCase() === '!yt') {
+            navigate('videos', { query: effectiveQuery });
+          } else {
+            navigate('search', { query: queryPart ? `${matchedBang.name} ${queryPart}` : targetUrl });
+          }
+          return;
+        }
+      }
+
+      // Check URL search routes
+      if (lower.includes('rustnet.search/images')) {
+        const match = value.match(/[?&]q=([^&]+)/);
+        const q = match ? decodeURIComponent(match[1].replace(/\+/g, ' ')) : 'nordic aurora night';
+        return navigate('images', { query: q });
+      }
+      if (lower.includes('rustnet.search/news')) {
+        const match = value.match(/[?&]q=([^&]+)/);
+        const q = match ? decodeURIComponent(match[1].replace(/\+/g, ' ')) : 'rust programming language';
+        return navigate('news', { query: q });
+      }
+      if (lower.includes('rustnet.search/videos')) {
+        const match = value.match(/[?&]q=([^&]+)/);
+        const q = match ? decodeURIComponent(match[1].replace(/\+/g, ' ')) : 'rust programming language';
+        return navigate('videos', { query: q });
+      }
+      if (lower.includes('rustnet.search')) {
+        const match = value.match(/[?&](?:text|q)=([^&]+)/);
+        const q = match ? decodeURIComponent(match[1].replace(/\+/g, ' ')) : 'rust programming language';
+        return navigate('search', { query: q });
+      }
+
+      // Direct YouTube video URL → open directly in Video Search embedded player
+      const ytId = extractYouTubeVideoId(value);
+      if (ytId) {
+        return navigate('videos', { query: value });
+      }
+
+      // Bare domain or full external URL (e.g. youtube.com, https://github.com)
+      const extUrl = normalizeExternalUrl(value);
+      if (extUrl) {
+        return navigate('search', { query: extUrl });
+      }
+
+      // Regular web search
+      navigate('search', { query: value });
+    },
+    [bangs, navigate, showToast]
+  );
+
+  const toggleShieldField = useCallback(
+    (field: keyof Pick<ShieldsState, 'siteEnabled' | 'blockTrackers' | 'httpsUpgrade' | 'blockFingerprinting'>) => {
+      setShields((prev) => ({ ...prev, [field]: !prev[field] }));
+    },
+    []
+  );
+
+  const updatePrivacy = useCallback((patch: Partial<PrivacySettings>) => {
+    setPrivacy((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const resetAllPreferences = useCallback(() => {
+    setPrivacy(DEFAULT_PRIVACY);
+    setShields(DEFAULT_SHIELDS);
+    setSync(DEFAULT_SYNC);
+    setBangs(INITIAL_BANGS);
+    showToast('Preferences restored to RustNet defaults');
+  }, [showToast]);
+
+  const toggleSync = useCallback((field: keyof SyncSettings) => {
+    setSync((prev) => ({ ...prev, [field]: !prev[field] }));
+  }, []);
+
+  const toggleBang = useCallback((id: string) => {
+    setBangs((prev) => prev.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)));
+  }, []);
+
+  const addBang = useCallback(
+    (bang: Omit<BangItem, 'id' | 'enabled' | 'isCustom'>) => {
+      const normalizedPrefix = bang.prefix.startsWith('!') ? bang.prefix : `!${bang.prefix}`;
+      const newItem: BangItem = {
+        id: `bang-${Date.now()}`,
+        prefix: normalizedPrefix.toLowerCase(),
+        name: bang.name,
+        template: bang.template,
+        enabled: true,
+        isCustom: true,
+      };
+      setBangs((prev) => [...prev, newItem]);
+      showToast(`Created bang ${newItem.prefix}`);
+    },
+    [showToast]
+  );
+
+  const deleteBang = useCallback((id: string) => {
+    setBangs((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const addBookmark = useCallback(
+    (bm: Omit<BookmarkItem, 'id'>) => {
+      setBookmarks((prev) => [{ id: `bm-${Date.now()}`, ...bm }, ...prev]);
+      showToast(`Bookmarked "${bm.title}"`);
+    },
+    [showToast]
+  );
+
+  const deleteBookmark = useCallback((id: string) => {
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const saveToReadingList = useCallback(
+    (item: Omit<ReadingListItem, 'id'>) => {
+      setReadingList((prev) => {
+        if (prev.some((r) => r.articleId === item.articleId)) {
+          showToast('Already saved in Reading List');
+          return prev;
+        }
+        showToast('Saved to offline Reading List');
+        return [{ id: `rl-${Date.now()}`, ...item }, ...prev];
+      });
+    },
+    [showToast]
+  );
+
+  const removeReadingItem = useCallback((id: string) => {
+    setReadingList((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  const toggleDownloadPause = useCallback((id: string) => {
+    setDownloads((prev) =>
+      prev.map((d) => {
+        if (d.id !== id) return d;
+        if (d.status === 'downloading') return { ...d, status: 'paused', speedMbps: 0 };
+        if (d.status === 'paused') return { ...d, status: 'downloading', speedMbps: 18.4 };
+        return d;
+      })
+    );
+  }, []);
+
+  const cancelDownload = useCallback((id: string) => {
+    setDownloads((prev) => prev.filter((d) => d.id !== id));
+  }, []);
+
+  const clearDownloads = useCallback(() => {
+    setDownloads([]);
+    showToast('Download list cleared');
+  }, [showToast]);
+
+  const removeHistoryItem = useCallback((id: string) => {
+    setHistoryItems((prev) => prev.filter((h) => h.id !== id));
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    setHistoryItems([]);
+    showToast('Local browsing history cleared');
+  }, [showToast]);
+
+  const clearAllBrowsingData = useCallback(() => {
+    setHistoryItems([]);
+    setDownloads([]);
+    showToast('Cache, cookies, and local history cleared');
+  }, [showToast]);
+
+  const toggleExtension = useCallback((id: string) => {
+    setExtensions((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)));
+  }, []);
+
+  const installExtension = useCallback(
+    (ext: ExtensionItem) => {
+      setExtensions((prev) => {
+        if (prev.some((e) => e.id === ext.id)) return prev;
+        showToast(`Installed ${ext.name}`);
+        return [...prev, ext];
+      });
+    },
+    [showToast]
+  );
+
+  const activeDomain =
+    activeTab.route === 'search' || activeTab.route === 'images' || activeTab.route === 'news' || activeTab.route === 'videos'
+      ? 'rustnet.search'
+      : activeTab.route === 'reader'
+      ? (READER_ARTICLES[activeTab.articleId || 'memory-safety']?.domain || 'blog.rust-lang.org')
+      : activeTab.route === 'newtab'
+      ? 'rustnet://newtab'
+      : activeTab.url.split('?')[0];
+
+  const currentBlockedCount =
+    activeTab.route === 'search' || activeTab.route === 'news' || activeTab.route === 'videos'
+      ? 128
+      : activeTab.route === 'images'
+      ? 94
+      : 42;
+
+  return (
+    <BrowserContext.Provider
+      value={{
+        lang,
+        setLang,
+        t,
+        isDark,
+        toggleTheme,
+        tabs,
+        activeTabId,
+        activeTab,
+        selectTab,
+        addNewTab,
+        closeTab,
+        navigate,
+        goBack,
+        goForward,
+        reloadTab,
+        submitOmnibox,
+        shieldsOpen,
+        setShieldsOpen,
+        shields,
+        toggleShieldField,
+        privacy,
+        updatePrivacy,
+        resetAllPreferences,
+        sync,
+        toggleSync,
+        bangs,
+        toggleBang,
+        addBang,
+        deleteBang,
+        bookmarks,
+        addBookmark,
+        deleteBookmark,
+        readingList,
+        saveToReadingList,
+        removeReadingItem,
+        downloads,
+        toggleDownloadPause,
+        cancelDownload,
+        clearDownloads,
+        historyItems,
+        removeHistoryItem,
+        clearHistory,
+        clearAllBrowsingData,
+        extensions,
+        devMode,
+        setDevMode,
+        toggleExtension,
+        installExtension,
+        countryFilter,
+        setCountryFilter,
+        dateFilter,
+        setDateFilter,
+        toast,
+        showToast,
+        reloadPulse,
+        activeDomain,
+        currentBlockedCount,
+      }}
+    >
+      {children}
+    </BrowserContext.Provider>
+  );
+};
+
+export function useBrowser(): BrowserContextValue {
+  const ctx = useContext(BrowserContext);
+  if (!ctx) throw new Error('useBrowser must be used inside BrowserProvider');
+  return ctx;
+}
