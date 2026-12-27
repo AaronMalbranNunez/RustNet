@@ -1,0 +1,38 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('rustnetDesktop', {
+  isDesktop: true,
+  openUrl: (tabId, url, isPrivate) => ipcRenderer.send('rustnet:open-url', { tabId, url, isPrivate }),
+  syncTab: (tabId, visible) => ipcRenderer.send('rustnet:sync-tab', { tabId, visible }),
+  setOverlayOpen: (open) => ipcRenderer.send('rustnet:set-overlay', open),
+  closeTab: (tabId) => ipcRenderer.send('rustnet:close-tab', { tabId }),
+  goBack: (tabId) => ipcRenderer.send('rustnet:go-back', { tabId }),
+  goForward: (tabId) => ipcRenderer.send('rustnet:go-forward', { tabId }),
+  reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
+  setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
+  onTabUpdated: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:tab-updated', listener);
+    return () => ipcRenderer.removeListener('rustnet:tab-updated', listener);
+  },
+  onBlockedCount: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:blocked-count', listener);
+    return () => ipcRenderer.removeListener('rustnet:blocked-count', listener);
+  },
+  onOpenUrlInNewTab: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:open-url-in-new-tab', listener);
+    return () => ipcRenderer.removeListener('rustnet:open-url-in-new-tab', listener);
+  },
+  onExitWebView: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:exit-web-view', listener);
+    return () => ipcRenderer.removeListener('rustnet:exit-web-view', listener);
+  },
+  onDownloadUpdate: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:download-update', listener);
+    return () => ipcRenderer.removeListener('rustnet:download-update', listener);
+  },
+});

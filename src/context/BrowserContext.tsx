@@ -10,6 +10,7 @@ import {
   READER_ARTICLES,
 } from '../data/seedData';
 import { extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
+import { getDesktopBridge, isDesktopBrowser } from '../utils/desktopBridge';
 import type {
   BangItem,
   BookmarkItem,
@@ -48,6 +49,8 @@ interface BrowserContextValue {
   addNewTab: (options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => void;
   closeTab: (id: string) => void;
   navigate: (route: RouteId, options?: NavigateOptions) => void;
+  openWebUrl: (url: string, options?: { newTab?: boolean; isPrivate?: boolean }) => void;
+  isDesktop: boolean;
   goBack: () => void;
   goForward: () => void;
   reloadTab: () => void;
@@ -160,6 +163,16 @@ function getRouteMeta(route: RouteId, query?: string, articleId?: string): { tit
       return { title: 'Settings — Bangs & Shortcuts', icon: 'bolt', url: 'rustnet://settings/bangs' };
     case 'settings-downloads':
       return { title: 'Downloads & History', icon: 'folder_open', url: 'rustnet://downloads' };
+    case 'web': {
+      const target = query || 'https://www.youtube.com';
+      let host = target;
+      try {
+        host = new URL(target).hostname.replace(/^www\./, '');
+      } catch {
+        // keep raw
+      }
+      return { title: host, icon: 'language', url: target };
+    }
   }
 }
 
@@ -330,8 +343,11 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setShieldsOpen(false);
   }, []);
 
+  const isDesktop = isDesktopBrowser();
+
   const closeTab = useCallback(
     (id: string) => {
+      getDesktopBridge()?.closeTab(id);
       setTabs((prev) => {
         if (prev.length === 1) {
           const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
@@ -349,6 +365,104 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     },
     [activeTabId]
   );
+
+  // Sync Electron WebContentsView visibility with active tab & overlays
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+    bridge.syncTab(activeTab.id, activeTab.route === 'web');
+  }, [activeTab.id, activeTab.route]);
+
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+    bridge.setOverlayOpen(shieldsOpen);
+  }, [shieldsOpen]);
+
+  // Listen for real Chromium tab navigation, blocked trackers, popups, and downloads
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+
+    const unsubUpdate = bridge.onTabUpdated((payload) => {
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.id !== payload.tabId) return tab;
+          return {
+            ...tab,
+            url: payload.url ?? tab.url,
+            webUrl: payload.url ?? tab.webUrl,
+            title: payload.title ?? tab.title,
+            webLoading: payload.loading ?? tab.webLoading,
+            canWebGoBack: payload.canGoBack ?? tab.canWebGoBack,
+            canWebGoForward: payload.canGoForward ?? tab.canWebGoForward,
+            webBlocked: payload.blocked ?? tab.webBlocked,
+          };
+        })
+      );
+    });
+
+    const unsubBlocked = bridge.onBlockedCount(({ tabId, count }) => {
+      setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, webBlocked: count } : t)));
+    });
+
+    const unsubNewTab = bridge.onOpenUrlInNewTab(({ url, isPrivate }) => {
+      const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const tab = makeTab(id, 'web', url, undefined, isPrivate);
+      tab.webUrl = url;
+      setTabs((prev) => [...prev, tab]);
+      setActiveTabId(id);
+      bridge.openUrl(id, url, isPrivate);
+    });
+
+    const unsubExit = bridge.onExitWebView(({ tabId }) => {
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === tabId
+            ? {
+                ...t,
+                route: 'newtab',
+                title: 'New Tab',
+                icon: 'travel_explore',
+                url: 'rustnet://newtab',
+                webUrl: undefined,
+                webLoading: false,
+              }
+            : t
+        )
+      );
+    });
+
+    const unsubDl = bridge.onDownloadUpdate((dl) => {
+      setDownloads((prev) => {
+        const exists = prev.find((item) => item.id === dl.id);
+        const entry: DownloadItem = {
+          id: dl.id,
+          filename: dl.filename,
+          url: dl.url,
+          domain: dl.domain,
+          sizeLabel: `${dl.totalMb} MB`,
+          totalMb: dl.totalMb,
+          downloadedMb: dl.downloadedMb,
+          speedMbps: dl.status === 'downloading' ? 12.0 : 0,
+          status: dl.status,
+          timestamp: dl.status === 'completed' ? 'Just now' : 'In progress',
+          icon: dl.status === 'completed' ? 'package_2' : 'downloading',
+          sha256Verified: dl.status === 'completed',
+        };
+        if (exists) return prev.map((item) => (item.id === dl.id ? entry : item));
+        return [entry, ...prev];
+      });
+    });
+
+    return () => {
+      unsubUpdate();
+      unsubBlocked();
+      unsubNewTab();
+      unsubExit();
+      unsubDl();
+    };
+  }, []);
 
   const navigate = useCallback(
     (route: RouteId, options?: NavigateOptions) => {
@@ -423,8 +537,77 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [activeTabId, addNewTab]
   );
 
+  const openWebUrl = useCallback(
+    (rawUrl: string, options?: { newTab?: boolean; isPrivate?: boolean }) => {
+      const safe = normalizeExternalUrl(rawUrl);
+      if (!safe) return;
+      const bridge = getDesktopBridge();
+      if (!bridge) {
+        // Fallback inside normal web browser preview
+        navigate('search', { query: safe, newTab: options?.newTab, isPrivate: options?.isPrivate });
+        return;
+      }
+
+      setShieldsOpen(false);
+      if (options?.newTab) {
+        const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const isPrivate = Boolean(options.isPrivate);
+        const tab = makeTab(id, 'web', safe, undefined, isPrivate);
+        tab.webUrl = safe;
+        tab.webLoading = true;
+        setTabs((prev) => [...prev, tab]);
+        setActiveTabId(id);
+        bridge.openUrl(id, safe, isPrivate);
+        return;
+      }
+
+      const targetTabId = activeTab.id;
+      const isPrivate = options?.isPrivate !== undefined ? options.isPrivate : activeTab.isPrivate;
+      const meta = getRouteMeta('web', safe);
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.id === targetTabId
+            ? {
+                ...tab,
+                route: 'web',
+                title: meta.title,
+                icon: 'language',
+                url: safe,
+                webUrl: safe,
+                webLoading: true,
+                isPrivate,
+              }
+            : tab
+        )
+      );
+      if (!isPrivate) {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        setHistoryItems((hPrev) => [
+          {
+            id: `hist-${Date.now()}`,
+            time: `${hh}:${mm}`,
+            title: meta.title,
+            url: safe,
+            route: 'web',
+            query: safe,
+          },
+          ...hPrev.filter((h) => h.url !== safe).slice(0, 29),
+        ]);
+      }
+      bridge.openUrl(targetTabId, safe, isPrivate);
+    },
+    [activeTab.id, activeTab.isPrivate, navigate]
+  );
+
   const goBack = useCallback(() => {
     setShieldsOpen(false);
+    const bridge = getDesktopBridge();
+    if (bridge && activeTab.route === 'web') {
+      bridge.goBack(activeTab.id);
+      return;
+    }
     setTabs((prev) =>
       prev.map((tab) => {
         if (tab.id !== activeTabId || tab.historyIndex <= 0) return tab;
@@ -443,10 +626,15 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       })
     );
-  }, [activeTabId]);
+  }, [activeTab.id, activeTab.route, activeTabId]);
 
   const goForward = useCallback(() => {
     setShieldsOpen(false);
+    const bridge = getDesktopBridge();
+    if (bridge && activeTab.route === 'web') {
+      bridge.goForward(activeTab.id);
+      return;
+    }
     setTabs((prev) =>
       prev.map((tab) => {
         if (tab.id !== activeTabId || tab.historyIndex >= tab.history.length - 1) return tab;
@@ -465,12 +653,17 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       })
     );
-  }, [activeTabId]);
+  }, [activeTab.id, activeTab.route, activeTabId]);
 
   const reloadTab = useCallback(() => {
+    const bridge = getDesktopBridge();
+    if (bridge && activeTab.route === 'web') {
+      bridge.reload(activeTab.id);
+      return;
+    }
     setReloadPulse((n) => n + 1);
     showToast('Page reloaded with zero trackers');
-  }, [showToast]);
+  }, [activeTab.id, activeTab.route, showToast]);
 
   const submitOmnibox = useCallback(
     (rawInput: string) => {
@@ -501,6 +694,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (matchedBang) {
           const effectiveQuery = queryPart || (prefix.toLowerCase() === '!yt' ? 'rust programming' : matchedBang.name);
           const targetUrl = matchedBang.template.replace('{q}', encodeURIComponent(effectiveQuery));
+          if (isDesktopBrowser()) {
+            openWebUrl(targetUrl);
+            return;
+          }
           showToast(`Bang ${matchedBang.prefix} → ${matchedBang.name}`);
           if (prefix.toLowerCase() === '!yt') {
             navigate('videos', { query: effectiveQuery });
@@ -533,29 +730,39 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return navigate('search', { query: q });
       }
 
-      // Direct YouTube video URL → open directly in Video Search embedded player
-      const ytId = extractYouTubeVideoId(value);
-      if (ytId) {
-        return navigate('videos', { query: value });
-      }
-
-      // Bare domain or full external URL (e.g. youtube.com, https://github.com)
+      // Inside real Electron desktop browser: open ANY URL directly in Chromium!
       const extUrl = normalizeExternalUrl(value);
       if (extUrl) {
+        if (isDesktopBrowser()) {
+          return openWebUrl(extUrl);
+        }
+        const ytId = extractYouTubeVideoId(value);
+        if (ytId) {
+          return navigate('videos', { query: value });
+        }
         return navigate('search', { query: extUrl });
       }
 
-      // Regular web search
+      // Regular web search (in Electron, use DuckDuckGo privacy search for real live web results)
+      if (isDesktopBrowser()) {
+        return openWebUrl(`https://duckduckgo.com/?q=${encodeURIComponent(value)}`);
+      }
       navigate('search', { query: value });
     },
-    [bangs, navigate, showToast]
+    [bangs, navigate, openWebUrl, showToast]
   );
 
   const toggleShieldField = useCallback(
     (field: keyof Pick<ShieldsState, 'siteEnabled' | 'blockTrackers' | 'httpsUpgrade' | 'blockFingerprinting'>) => {
-      setShields((prev) => ({ ...prev, [field]: !prev[field] }));
+      setShields((prev) => {
+        const nextVal = !prev[field];
+        if (field === 'siteEnabled') {
+          getDesktopBridge()?.setShields(activeTab.id, nextVal);
+        }
+        return { ...prev, [field]: nextVal };
+      });
     },
-    []
+    [activeTab.id]
   );
 
   const updatePrivacy = useCallback((patch: Partial<PrivacySettings>) => {
@@ -689,7 +896,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       : activeTab.url.split('?')[0];
 
   const currentBlockedCount =
-    activeTab.route === 'search' || activeTab.route === 'news' || activeTab.route === 'videos'
+    activeTab.route === 'web'
+      ? (activeTab.webBlocked || 0)
+      : activeTab.route === 'search' || activeTab.route === 'news' || activeTab.route === 'videos'
       ? 128
       : activeTab.route === 'images'
       ? 94
@@ -710,6 +919,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addNewTab,
         closeTab,
         navigate,
+        openWebUrl,
+        isDesktop,
         goBack,
         goForward,
         reloadTab,

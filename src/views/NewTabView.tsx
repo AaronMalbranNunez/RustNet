@@ -5,7 +5,7 @@ import { QUICK_SHORTCUTS, SEARCH_SUGGESTIONS } from '../data/seedData';
 const BANG_CHIPS = ['!yt', '!gh', '!w', '!r', '!crates'];
 
 export const NewTabView: React.FC = () => {
-  const { navigate, submitOmnibox, addNewTab, privacy, t } = useBrowser();
+  const { navigate, openWebUrl, isDesktop, submitOmnibox, addNewTab, privacy, t } = useBrowser();
   const [query, setQuery] = useState('rust async');
   const [dropdownOpen, setDropdownOpen] = useState(true);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -193,12 +193,16 @@ export const NewTabView: React.FC = () => {
               </a>
               <button
                 type="button"
-                onClick={() =>
-                  navigate(sc.route, {
-                    query: sc.query,
-                    articleId: sc.articleId,
-                  })
-                }
+                onClick={() => {
+                  if (isDesktop) {
+                    openWebUrl(sc.externalUrl);
+                  } else {
+                    navigate(sc.route, {
+                      query: sc.query,
+                      articleId: sc.articleId,
+                    });
+                  }
+                }}
                 className="w-full p-4 flex flex-col items-center text-center gap-2.5 cursor-pointer"
               >
                 <div className="w-11 h-11 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high flex items-center justify-center">

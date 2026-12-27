@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useBrowser } from '../context/BrowserContext';
 import type { LangCode } from '../types/rustnet';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ShieldsPopover } from './ShieldsPopover';
 
 export const BrowserChrome: React.FC = () => {
@@ -23,6 +24,7 @@ export const BrowserChrome: React.FC = () => {
     shieldsOpen,
     setShieldsOpen,
     currentBlockedCount,
+    isDesktop,
   } = useBrowser();
 
   const [omniboxValue, setOmniboxValue] = useState(activeTab.url);
@@ -36,8 +38,8 @@ export const BrowserChrome: React.FC = () => {
     submitOmnibox(omniboxValue);
   };
 
-  const canGoBack = activeTab.historyIndex > 0;
-  const canGoForward = activeTab.historyIndex < activeTab.history.length - 1;
+  const canGoBack = activeTab.route === 'web' ? true : activeTab.historyIndex > 0;
+  const canGoForward = activeTab.route === 'web' ? Boolean(activeTab.canWebGoForward) : activeTab.historyIndex < activeTab.history.length - 1;
 
   return (
     <header className="sticky top-0 z-40 w-full select-none">
@@ -253,6 +255,13 @@ export const BrowserChrome: React.FC = () => {
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">handyman</span>
           </button>
+
+          {/* Install App (PWA) - only show on web, not inside native Electron */}
+          {!isDesktop && (
+            <div className="hidden md:flex">
+              <PWAInstallButton compact />
+            </div>
+          )}
 
           {/* Account / Settings */}
           <button

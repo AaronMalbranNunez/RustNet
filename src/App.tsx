@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { BrowserProvider, useBrowser } from './context/BrowserContext';
 import { AccountImportView } from './views/AccountImportView';
 import { BangsView } from './views/BangsView';
@@ -54,6 +55,15 @@ const BrowserViewport: React.FC = () => {
         return <BangsView />;
       case 'settings-downloads':
         return <DownloadsHistoryView />;
+      case 'web':
+        return (
+          <div className="min-h-[calc(100vh-84px)] flex flex-col items-center justify-center p-8 text-center">
+            <div className="w-10 h-10 rounded-full border-2 border-light-primary dark:border-electric-blue border-t-transparent animate-spin mb-4" />
+            <p className="text-[14px] font-medium text-light-on-surface dark:text-dark-on-surface">
+              Loading {activeTab.webUrl || activeTab.url}…
+            </p>
+          </div>
+        );
       default:
         return <NewTabView />;
     }
@@ -65,6 +75,9 @@ const BrowserViewport: React.FC = () => {
       <main key={`${activeTab.id}-${activeTab.route}-${reloadPulse}`} className="flex-1 min-w-0">
         {renderView()}
       </main>
+
+      {/* Non-blocking Offline Indicator */}
+      <OfflineIndicator />
 
       {/* Non-blocking Toast Banner */}
       {toast && (

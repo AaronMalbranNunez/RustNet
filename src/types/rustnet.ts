@@ -14,7 +14,8 @@ export type RouteId =
   | 'settings-extensions'
   | 'settings-bookmarks'
   | 'settings-bangs'
-  | 'settings-downloads';
+  | 'settings-downloads'
+  | 'web';
 
 export interface HistoryEntryPoint {
   route: RouteId;
@@ -35,6 +36,11 @@ export interface BrowserTab {
   isPrivate: boolean;
   history: HistoryEntryPoint[];
   historyIndex: number;
+  webUrl?: string;
+  webLoading?: boolean;
+  webBlocked?: number;
+  canWebGoBack?: boolean;
+  canWebGoForward?: boolean;
 }
 
 export interface BangItem {

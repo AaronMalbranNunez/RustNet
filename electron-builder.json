@@ -1,0 +1,35 @@
+{
+  "appId": "dev.rustnet.browser",
+  "productName": "RustNet Browser",
+  "copyright": "Copyright © 2026 RustNet",
+  "directories": {
+    "output": "release"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/pwa-512x512.png"
+  ],
+  "win": {
+    "target": ["nsis"],
+    "icon": "public/pwa-512x512.png",
+    "signAndEditExecutable": false,
+    "artifactName": "RustNet-Browser-Setup-${version}.exe"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  },
+  "mac": {
+    "target": ["dmg"],
+    "icon": "public/pwa-512x512.png",
+    "category": "public.app-category.productivity"
+  },
+  "linux": {
+    "target": ["AppImage"],
+    "icon": "public/pwa-512x512.png",
+    "category": "Network"
+  }
+}

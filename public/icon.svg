@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0E17" />
+      <stop offset="100%" stop-color="#1E2740" />
+    </linearGradient>
+    <linearGradient id="brand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="52%" stop-color="#A855F7" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <path
+    d="M256 76L398 134V250C398 340 338 416 256 440C174 416 114 340 114 250V134L256 76Z"
+    fill="none"
+    stroke="url(#brand)"
+    stroke-width="26"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M256 124L356 165V248C356 314 313 371 256 390C199 371 156 314 156 248V165L256 124Z"
+    fill="url(#brand)"
+    fill-opacity="0.22"
+  />
+  <text
+    x="256"
+    y="302"
+    text-anchor="middle"
+    font-family="sans-serif"
+    font-weight="800"
+    font-size="148"
+    fill="#F8FAFC"
+  >R</text>
+</svg>
