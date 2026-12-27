@@ -12,12 +12,12 @@ if errorlevel 1 (
   exit /b 1
 )
 echo [1/3] Instalando dependencias del proyecto...
-call npm install
+call npm install --legacy-peer-deps
 if errorlevel 1 goto :error
 
 echo.
 echo [2/3] Instalando Electron y electron-builder (motor Chromium)...
-call npm install -D electron electron-builder
+call npm install -D --legacy-peer-deps electron electron-builder
 if errorlevel 1 goto :error
 
 echo.

@@ -19,10 +19,10 @@ jobs:
           node-version: 22
 
       - name: Install web dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Install Electron & electron-builder
-        run: npm install --no-save electron electron-builder
+        run: npm install --no-save --legacy-peer-deps electron electron-builder
 
       - name: Build web UI (relative paths for Electron)
         run: npx vite build --base=./
