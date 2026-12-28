@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { InfoTooltip } from '../components/InfoTooltip';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
@@ -61,6 +62,7 @@ export const BangsView: React.FC = () => {
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-purple/12 text-brand-purple text-[12px] font-semibold tabular-nums self-start">
           <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">bolt</span>
           {activeCount} {t('activeBangsRedirect')}
+          <InfoTooltip text={t('tipBangs')} />
         </div>
 
         <input

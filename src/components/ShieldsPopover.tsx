@@ -10,7 +10,7 @@ export const ShieldsPopover: React.FC = () => {
     shields,
     toggleShieldField,
     activeDomain,
-    navigate,
+    openSettingsTab,
     currentBlockedCount,
     t,
   } = useBrowser();
@@ -203,7 +203,7 @@ export const ShieldsPopover: React.FC = () => {
           type="button"
           onClick={() => {
             setShieldsOpen(false);
-            navigate('settings-privacy');
+            openSettingsTab('settings-privacy');
           }}
           className="inline-flex items-center gap-1.5 text-[12px] font-medium text-light-primary dark:text-electric-blue hover:underline cursor-pointer"
         >

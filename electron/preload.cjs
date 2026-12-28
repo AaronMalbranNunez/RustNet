@@ -3,13 +3,16 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('rustnetDesktop', {
   isDesktop: true,
   openUrl: (tabId, url, isPrivate) => ipcRenderer.send('rustnet:open-url', { tabId, url, isPrivate }),
-  syncTab: (tabId, visible) => ipcRenderer.send('rustnet:sync-tab', { tabId, visible }),
+  syncTab: (tabId, visible, pauseMedia) =>
+    ipcRenderer.send('rustnet:sync-tab', { tabId, visible, pauseMedia: Boolean(pauseMedia) }),
   setOverlayOpen: (open) => ipcRenderer.send('rustnet:set-overlay', open),
   closeTab: (tabId) => ipcRenderer.send('rustnet:close-tab', { tabId }),
   goBack: (tabId) => ipcRenderer.send('rustnet:go-back', { tabId }),
   goForward: (tabId) => ipcRenderer.send('rustnet:go-forward', { tabId }),
   reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
   setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
+  setProxy: (cfg) => ipcRenderer.invoke('rustnet:set-proxy', cfg),
+  testProxy: (cfg) => ipcRenderer.invoke('rustnet:test-proxy', cfg),
   minimizeWindow: () => ipcRenderer.send('rustnet:window-minimize'),
   maximizeWindow: () => ipcRenderer.send('rustnet:window-maximize'),
   closeWindow: () => ipcRenderer.send('rustnet:window-close'),

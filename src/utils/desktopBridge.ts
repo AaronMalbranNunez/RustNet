@@ -22,13 +22,23 @@ export interface DesktopDownloadUpdate {
 export interface RustNetDesktopBridge {
   isDesktop: true;
   openUrl: (tabId: string, url: string, isPrivate: boolean) => void;
-  syncTab: (tabId: string, visible: boolean) => void;
+  syncTab: (tabId: string, visible: boolean, pauseMedia?: boolean) => void;
   setOverlayOpen: (open: boolean) => void;
   closeTab: (tabId: string) => void;
   goBack: (tabId: string) => void;
   goForward: (tabId: string) => void;
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
+  setProxy: (cfg: {
+    enabled: boolean;
+    protocol: 'socks5' | 'http' | 'https';
+    host: string;
+    port: number;
+  }) => Promise<{ ok: boolean; active: boolean; rule?: string; error?: string }>;
+  testProxy: (cfg: {
+    host: string;
+    port: number;
+  }) => Promise<{ ok: boolean; latencyMs?: number; error?: string }>;
   minimizeWindow: () => void;
   maximizeWindow: () => void;
   closeWindow: () => void;

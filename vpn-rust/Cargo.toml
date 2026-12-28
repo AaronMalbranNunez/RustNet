@@ -1,0 +1,8 @@
+[package]
+name = "rustnet-vpn-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight local SOCKS5 proxy daemon in Rust for RustNet Browser"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }

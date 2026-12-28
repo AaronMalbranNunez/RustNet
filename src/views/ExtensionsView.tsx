@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { InfoTooltip } from '../components/InfoTooltip';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
@@ -30,7 +31,10 @@ export const ExtensionsView: React.FC = () => {
       headerRight={
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-            <span>{t('developerMode')}</span>
+            <span className="inline-flex items-center">
+              {t('developerMode')}
+              <InfoTooltip text={t('tipDevMode')} align="right" />
+            </span>
             <ToggleSwitch
               checked={devMode}
               onChange={() => setDevMode(!devMode)}

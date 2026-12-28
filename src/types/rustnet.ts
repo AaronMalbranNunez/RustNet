@@ -23,6 +23,7 @@ export interface HistoryEntryPoint {
   query?: string;
   articleId?: string;
   title: string;
+  webUrl?: string;
 }
 
 export interface BrowserTab {
@@ -119,6 +120,15 @@ export interface ShieldsState {
 
 export type SearchEngineId = 'google' | 'rustnet' | 'brave' | 'bing';
 
+export type ProxyProtocol = 'socks5' | 'http' | 'https';
+
+export interface ProxyVpnSettings {
+  enabled: boolean;
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+}
+
 export interface PrivacySettings {
   blockingLevel: 'standard' | 'aggressive';
   searchEngine: SearchEngineId;
@@ -128,6 +138,7 @@ export interface PrivacySettings {
   stripTrackingParams: boolean;
   privateInstantAnswers: boolean;
   totalBlockedAllTime: number;
+  proxyVpn: ProxyVpnSettings;
 }
 
 export interface SyncSettings {

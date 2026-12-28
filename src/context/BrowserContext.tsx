@@ -49,6 +49,7 @@ interface BrowserContextValue {
   addNewTab: (options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => void;
   closeTab: (id: string) => void;
   navigate: (route: RouteId, options?: NavigateOptions) => void;
+  openSettingsTab: (route: RouteId) => void;
   openWebUrl: (url: string, options?: { newTab?: boolean; isPrivate?: boolean }) => void;
   isDesktop: boolean;
   goBack: () => void;
@@ -108,6 +109,12 @@ const DEFAULT_PRIVACY: PrivacySettings = {
   stripTrackingParams: true,
   privateInstantAnswers: true,
   totalBlockedAllTime: 14290,
+  proxyVpn: {
+    enabled: false,
+    protocol: 'socks5',
+    host: '127.0.0.1',
+    port: 1080,
+  },
 };
 
 const DEFAULT_SHIELDS: ShieldsState = {
@@ -229,10 +236,18 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [shieldsOpen, setShieldsOpen] = useState(false);
   const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => {
-    const saved = readJson('rustnet_privacy', DEFAULT_PRIVACY);
+    const saved = readJson<Partial<PrivacySettings>>('rustnet_privacy', DEFAULT_PRIVACY);
     const validEngines = new Set(['google', 'brave', 'bing', 'rustnet']);
-    const searchEngine = validEngines.has(saved.searchEngine) ? saved.searchEngine : 'google';
-    return { ...DEFAULT_PRIVACY, ...saved, searchEngine };
+    const searchEngine = saved.searchEngine && validEngines.has(saved.searchEngine) ? saved.searchEngine : 'google';
+    const rawProxy = saved.proxyVpn;
+    const validProtos = new Set(['socks5', 'http', 'https']);
+    const proxyVpn = {
+      enabled: Boolean(rawProxy?.enabled),
+      protocol: rawProxy?.protocol && validProtos.has(rawProxy.protocol) ? rawProxy.protocol : 'socks5',
+      host: rawProxy?.host || '127.0.0.1',
+      port: Number(rawProxy?.port) >= 1 && Number(rawProxy?.port) <= 65535 ? Number(rawProxy?.port) : 1080,
+    };
+    return { ...DEFAULT_PRIVACY, ...saved, searchEngine, proxyVpn };
   });
   const [sync, setSync] = useState<SyncSettings>(() => readJson('rustnet_sync', DEFAULT_SYNC));
   const [bangs, setBangs] = useState<BangItem[]>(() => readJson('rustnet_bangs', INITIAL_BANGS));
@@ -382,11 +397,21 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   // Sync Electron WebContentsView visibility with active tab & overlays
+  const prevTabRouteRef = React.useRef<{ id: string; route: RouteId }>({ id: activeTab.id, route: activeTab.route });
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    const prev = prevTabRouteRef.current;
+    const sameTabLeftWeb = prev.id === activeTab.id && prev.route === 'web' && activeTab.route !== 'web';
+    prevTabRouteRef.current = { id: activeTab.id, route: activeTab.route };
+    if (!bridge) return;
+    bridge.syncTab(activeTab.id, activeTab.route === 'web', sameTabLeftWeb);
+  }, [activeTab.id, activeTab.route]);
+
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
-    bridge.syncTab(activeTab.id, activeTab.route === 'web');
-  }, [activeTab.id, activeTab.route]);
+    bridge.setProxy(privacy.proxyVpn).catch(() => {});
+  }, [privacy.proxyVpn.enabled, privacy.proxyVpn.protocol, privacy.proxyVpn.host, privacy.proxyVpn.port]);
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -558,6 +583,32 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [activeTabId, addNewTab, lang]
   );
 
+  const openSettingsTab = useCallback(
+    (route: RouteId) => {
+      setShieldsOpen(false);
+      // Reuse an already-open tab for the same settings/tools group so the video tab stays intact
+      const existing = tabs.find((tab) =>
+        route.startsWith('settings-') ? tab.route.startsWith('settings-') : tab.route === route
+      );
+      if (existing) {
+        setActiveTabId(existing.id);
+        if (existing.route !== route) {
+          const meta = getRouteMeta(route, existing.query, existing.articleId, lang);
+          setTabs((prev) =>
+            prev.map((tab) =>
+              tab.id === existing.id
+                ? { ...tab, route, url: meta.url, title: meta.title, icon: meta.icon }
+                : tab
+            )
+          );
+        }
+        return;
+      }
+      addNewTab({ route });
+    },
+    [tabs, lang, addNewTab]
+  );
+
   const openWebUrl = useCallback(
     (rawUrl: string, options?: { newTab?: boolean; isPrivate?: boolean }) => {
       const safe = normalizeExternalUrl(rawUrl);
@@ -575,6 +626,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const isPrivate = Boolean(options.isPrivate);
         const tab = makeTab(id, 'web', safe, undefined, isPrivate);
         tab.webUrl = safe;
+        tab.history = [{ route: 'web', url: safe, query: safe, webUrl: safe, title: tab.title }];
         tab.webLoading = true;
         setTabs((prev) => [...prev, tab]);
         setActiveTabId(id);
@@ -586,20 +638,30 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const isPrivate = options?.isPrivate !== undefined ? options.isPrivate : activeTab.isPrivate;
       const meta = getRouteMeta('web', safe);
       setTabs((prev) =>
-        prev.map((tab) =>
-          tab.id === targetTabId
-            ? {
-                ...tab,
-                route: 'web',
-                title: meta.title,
-                icon: 'language',
-                url: safe,
-                webUrl: safe,
-                webLoading: true,
-                isPrivate,
-              }
-            : tab
-        )
+        prev.map((tab) => {
+          if (tab.id !== targetTabId) return tab;
+          const entry: HistoryEntryPoint = {
+            route: 'web',
+            url: safe,
+            query: safe,
+            webUrl: safe,
+            title: meta.title,
+          };
+          const truncated = tab.history.slice(0, tab.historyIndex + 1);
+          const nextHistory = [...truncated, entry];
+          return {
+            ...tab,
+            route: 'web',
+            title: meta.title,
+            icon: 'language',
+            url: safe,
+            webUrl: safe,
+            webLoading: true,
+            isPrivate,
+            history: nextHistory,
+            historyIndex: nextHistory.length - 1,
+          };
+        })
       );
       if (!isPrivate) {
         const now = new Date();
@@ -639,6 +701,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ...tab,
           route: entry.route,
           url: entry.url,
+          webUrl: entry.webUrl ?? (entry.route === 'web' ? entry.url : tab.webUrl),
           title: entry.title || meta.title,
           icon: meta.icon,
           query: entry.query || tab.query,
@@ -647,7 +710,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       })
     );
-  }, [activeTab.id, activeTab.route, activeTabId]);
+  }, [activeTab.id, activeTab.route, activeTabId, lang]);
 
   const goForward = useCallback(() => {
     setShieldsOpen(false);
@@ -666,6 +729,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ...tab,
           route: entry.route,
           url: entry.url,
+          webUrl: entry.webUrl ?? (entry.route === 'web' ? entry.url : tab.webUrl),
           title: entry.title || meta.title,
           icon: meta.icon,
           query: entry.query || tab.query,
@@ -674,7 +738,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       })
     );
-  }, [activeTab.id, activeTab.route, activeTabId]);
+  }, [activeTab.id, activeTab.route, activeTabId, lang]);
 
   const reloadTab = useCallback(() => {
     const bridge = getDesktopBridge();
@@ -1004,6 +1068,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addNewTab,
         closeTab,
         navigate,
+        openSettingsTab,
         openWebUrl,
         isDesktop,
         goBack,

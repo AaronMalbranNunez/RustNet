@@ -13,6 +13,7 @@ export const BrowserChrome: React.FC = () => {
     addNewTab,
     closeTab,
     navigate,
+    openSettingsTab,
     goBack,
     goForward,
     reloadTab,
@@ -285,7 +286,7 @@ export const BrowserChrome: React.FC = () => {
           {/* Power Tools */}
           <button
             type="button"
-            onClick={() => navigate('tools')}
+            onClick={() => openSettingsTab('tools')}
             aria-label={t('powerTools')}
             title={t('powerTools')}
             className={`hidden sm:flex w-8 h-8 rounded-md items-center justify-center transition-colors cursor-pointer ${
@@ -307,7 +308,7 @@ export const BrowserChrome: React.FC = () => {
           {/* Account / Settings */}
           <button
             type="button"
-            onClick={() => navigate('settings-privacy')}
+            onClick={() => openSettingsTab('settings-privacy')}
             aria-label={t('settings')}
             title={t('settings')}
             className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${

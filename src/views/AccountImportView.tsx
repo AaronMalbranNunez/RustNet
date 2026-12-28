@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { InfoTooltip } from '../components/InfoTooltip';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
@@ -73,6 +74,7 @@ export const AccountImportView: React.FC = () => {
           <button
             type="button"
             onClick={() => setRecoveryOpen(true)}
+            title={t('tipRecoveryPhrase')}
             className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-brand-purple transition-colors inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
           >
             <span className="material-symbols-outlined text-[16px] text-brand-purple" aria-hidden="true">
@@ -84,10 +86,10 @@ export const AccountImportView: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {([
-            { key: 'passwords', label: t('syncPasswords'), icon: 'vpn_key' },
-            { key: 'history', label: t('syncHistory'), icon: 'history' },
-            { key: 'bookmarks', label: t('syncBookmarks'), icon: 'bookmarks' },
-            { key: 'openTabs', label: t('syncOpenTabs'), icon: 'tab' },
+            { key: 'passwords', label: t('syncPasswords'), tip: t('tipSyncPasswords'), icon: 'vpn_key' },
+            { key: 'history', label: t('syncHistory'), tip: t('tipSyncHistory'), icon: 'history' },
+            { key: 'bookmarks', label: t('syncBookmarks'), tip: t('tipSyncBookmarks'), icon: 'bookmarks' },
+            { key: 'openTabs', label: t('syncOpenTabs'), tip: t('tipSyncOpenTabs'), icon: 'tab' },
           ] as const).map((item) => (
             <div
               key={item.key}
@@ -97,8 +99,9 @@ export const AccountImportView: React.FC = () => {
                 <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-electric-blue shrink-0" aria-hidden="true">
                   {item.icon}
                 </span>
-                <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface truncate">
-                  {item.label}
+                <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface inline-flex items-center min-w-0">
+                  <span className="truncate">{item.label}</span>
+                  <InfoTooltip text={item.tip} />
                 </span>
               </div>
               <ToggleSwitch
@@ -116,8 +119,9 @@ export const AccountImportView: React.FC = () => {
       <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
+            <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface inline-flex items-center">
               {t('importTitle')}
+              <InfoTooltip text={t('tipImportBrowser')} />
             </h2>
             <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
               {t('importDesc')}

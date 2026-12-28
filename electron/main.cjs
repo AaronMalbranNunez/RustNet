@@ -1,5 +1,6 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
 const path = require('path');
+const net = require('net');
 
 const CHROME_HEIGHT = 84; // Matches BrowserChrome height (38px tab strip + 46px toolbar)
 
@@ -31,6 +32,50 @@ let activeTabId = null;
 let overlayOpen = false;
 let currentViewVisible = false;
 const wiredSessions = new WeakSet();
+let activeProxyConfig = { enabled: false, protocol: 'socks5', host: '127.0.0.1', port: 1080 };
+
+function sanitizeProxyHost(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^(socks5h?|https?):\/\//i, '')
+    .split('/')[0]
+    .replace(/[^a-zA-Z0-9.:[\]-]/g, '');
+}
+
+function buildProxyRule(cfg) {
+  if (!cfg || !cfg.enabled) return null;
+  const proto = ['socks5', 'http', 'https'].includes(cfg.protocol) ? cfg.protocol : 'socks5';
+  const host = sanitizeProxyHost(cfg.host);
+  const port = Number(cfg.port);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  return `${proto}://${host}:${port}`;
+}
+
+async function applyProxyToSession(targetSession, cfg) {
+  const rule = buildProxyRule(cfg);
+  if (rule) {
+    await targetSession.setProxy({
+      mode: 'fixed_servers',
+      proxyRules: rule,
+      proxyBypassRules: '<local>',
+    });
+  } else {
+    await targetSession.setProxy({ mode: 'direct' });
+  }
+  await targetSession.closeAllConnections().catch(() => {});
+  return rule;
+}
+
+function pauseMediaInTab(tabId) {
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) return;
+  entry.view.webContents
+    .executeJavaScript(
+      `document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch {} });`,
+      true
+    )
+    .catch(() => {});
+}
 
 function safeHttpUrl(raw) {
   try {
@@ -166,6 +211,9 @@ function getOrCreateTabView(tabId, isPrivate) {
     : session.fromPartition('persist:rustnet-main');
 
   wireSessionShields(targetSession, isPrivate);
+  if (activeProxyConfig.enabled) {
+    applyProxyToSession(targetSession, activeProxyConfig).catch(() => {});
+  }
 
   const view = new WebContentsView({
     webPreferences: {
@@ -285,10 +333,65 @@ ipcMain.on('rustnet:open-url', (_event, { tabId, url, isPrivate }) => {
   layoutActiveView();
 });
 
-ipcMain.on('rustnet:sync-tab', (_event, { tabId, visible }) => {
+ipcMain.on('rustnet:sync-tab', (_event, { tabId, visible, pauseMedia }) => {
+  if (pauseMedia && tabViews.has(tabId)) {
+    pauseMediaInTab(tabId);
+  }
   activeTabId = tabId;
   currentViewVisible = Boolean(visible) && tabViews.has(tabId);
   layoutActiveView();
+});
+
+ipcMain.handle('rustnet:set-proxy', async (_event, cfg) => {
+  const nextCfg = {
+    enabled: Boolean(cfg?.enabled),
+    protocol: ['socks5', 'http', 'https'].includes(cfg?.protocol) ? cfg.protocol : 'socks5',
+    host: sanitizeProxyHost(cfg?.host || '127.0.0.1'),
+    port: Number(cfg?.port) || 1080,
+  };
+  const rule = buildProxyRule(nextCfg);
+  if (nextCfg.enabled && !rule) {
+    return { ok: false, active: false, error: 'Invalid proxy host or port' };
+  }
+  activeProxyConfig = nextCfg;
+  const sessions = new Set([session.fromPartition('persist:rustnet-main')]);
+  for (const entry of tabViews.values()) {
+    if (!entry.view.webContents.isDestroyed()) {
+      sessions.add(entry.view.webContents.session);
+    }
+  }
+  try {
+    for (const s of sessions) {
+      await applyProxyToSession(s, nextCfg);
+    }
+    return { ok: true, active: Boolean(rule), rule: rule || undefined };
+  } catch (err) {
+    return { ok: false, active: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:test-proxy', async (_event, cfg) => {
+  const host = sanitizeProxyHost(cfg?.host || '');
+  const port = Number(cfg?.port);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return { ok: false, error: 'Invalid host or port' };
+  }
+  return await new Promise((resolve) => {
+    const start = Date.now();
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(res);
+    };
+    socket.setTimeout(3000);
+    socket.once('connect', () => finish({ ok: true, latencyMs: Date.now() - start }));
+    socket.once('timeout', () => finish({ ok: false, error: 'Connection timed out' }));
+    socket.once('error', (err) => finish({ ok: false, error: String(err?.code || err?.message || 'Unreachable') }));
+    socket.connect(port, host);
+  });
 });
 
 ipcMain.on('rustnet:set-overlay', (_event, open) => {
