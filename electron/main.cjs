@@ -6,8 +6,11 @@ const {
   GLOBAL_AD_CSS,
   YOUTUBE_AD_CSS,
   isYouTubeHost,
+  isSameSite,
   shouldBlockRequest,
   shouldBlockPopup,
+  loadCachedBlocklist,
+  syncRemoteBlocklist,
 } = require('./adblock-engine.cjs');
 const { getAuditScript, getOverflowCheckScript } = require('./audit-engine.cjs');
 
@@ -164,6 +167,59 @@ function wireSessionShields(targetSession, isPrivate) {
     callback({ cancel: false });
   });
 
+  // Capture real video/stream URLs across all frames & cross-origin iframes (e.g., JKAnime players)
+  const videoUrlRe = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i;
+  targetSession.webRequest.onHeadersReceived((details, callback) => {
+    try {
+      const headers = details.responseHeaders || {};
+      const ctKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-type');
+      const clKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-length');
+      const ct = ctKey ? String(headers[ctKey][0] || '').toLowerCase() : '';
+      const cl = clKey ? Number(headers[clKey][0] || 0) || 0 : 0;
+
+      const isVideoMime =
+        ct.startsWith('video/') ||
+        ct.includes('mpegurl') ||
+        ct.includes('dash+xml');
+      const isVideoUrl = videoUrlRe.test(details.url || '');
+
+      if ((isVideoMime || isVideoUrl) && !details.url.includes('.ts?') && !details.url.endsWith('.ts')) {
+        for (const entry of tabViews.values()) {
+          if (!entry.view.webContents.isDestroyed() && entry.view.webContents.id === details.webContentsId) {
+            if (!entry.detectedMedia) entry.detectedMedia = new Map();
+            if (!entry.detectedMedia.has(details.url) && entry.detectedMedia.size < 40) {
+              let filename = 'video.mp4';
+              try {
+                const seg = new URL(details.url).pathname.split('/').filter(Boolean).pop();
+                if (seg) filename = decodeURIComponent(seg).slice(0, 80);
+              } catch {}
+              const extMatch = (details.url || '').match(/\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i);
+              const format = extMatch
+                ? extMatch[1].toUpperCase()
+                : ct.includes('webm')
+                ? 'WEBM'
+                : ct.includes('mpegurl')
+                ? 'M3U8'
+                : 'MP4';
+              entry.detectedMedia.set(details.url, {
+                kind: 'video',
+                url: details.url,
+                filename,
+                format,
+                source: 'iframe',
+                sizeBytes: cl || undefined,
+              });
+            }
+            break;
+          }
+        }
+      }
+    } catch {
+      // ignore malformed headers
+    }
+    callback({ cancel: false });
+  });
+
   // Real download progress bridged back to RustNet Downloads view
   targetSession.on('will-download', (_event, item) => {
     const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -282,6 +338,7 @@ function getOrCreateTabView(tabId, isPrivate) {
     globalCssKey: null,
     ytCssKey: null,
     insertingCss: false,
+    detectedMedia: new Map(),
   };
 
   tabViews.set(tabId, entry);
@@ -328,6 +385,7 @@ function getOrCreateTabView(tabId, isPrivate) {
     entry.url = url;
     entry.blocked = 0;
     entry.readerActive = false;
+    if (entry.detectedMedia) entry.detectedMedia.clear();
     emitNavState();
   });
   wc.on('did-navigate-in-page', () => {
@@ -338,17 +396,28 @@ function getOrCreateTabView(tabId, isPrivate) {
     sendToRenderer('rustnet:tab-updated', { tabId, title });
   });
 
-  // Block ad/popunder popups and redirect legitimate target="_blank" links into a new RustNet tab
+  // Block ad/popunder popups (including rotating cross-origin popunder storms on streaming sites)
   wc.setWindowOpenHandler(({ url }) => {
     const safe = safeHttpUrl(url);
     if (!safe) {
       return { action: 'deny' };
     }
-    if (entry.shieldsEnabled && shouldBlockPopup(safe)) {
+    const sourceUrl = wc.getURL() || entry.url || '';
+    const now = Date.now();
+    let crossOrigin = false;
+    try {
+      crossOrigin = Boolean(sourceUrl) && !isSameSite(new URL(safe).hostname, new URL(sourceUrl).hostname);
+    } catch {
+      crossOrigin = false;
+    }
+    const isPopupBurst = crossOrigin && entry.lastPopupAt && now - entry.lastPopupAt < 1800;
+    if (entry.shieldsEnabled && (shouldBlockPopup(safe, sourceUrl) || isPopupBurst)) {
+      entry.lastPopupAt = now;
       entry.blocked += 1;
       sendToRenderer('rustnet:blocked-count', { tabId, count: entry.blocked });
       return { action: 'deny' };
     }
+    entry.lastPopupAt = now;
     sendToRenderer('rustnet:open-url-in-new-tab', { url: safe, isPrivate });
     return { action: 'deny' };
   });
@@ -534,7 +603,35 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
   }
   try {
     const report = await entry.view.webContents.executeJavaScript(getAuditScript(), true);
+    if (report && entry.detectedMedia && entry.detectedMedia.size > 0) {
+      if (!report.media) report.media = { videos: [], images: [] };
+      const existing = new Set((report.media.videos || []).map((v) => v.url));
+      for (const item of entry.detectedMedia.values()) {
+        if (!existing.has(item.url)) {
+          report.media.videos.unshift(item);
+          existing.add(item.url);
+        }
+      }
+    }
     return { ok: true, report };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
+  const safe = safeHttpUrl(url);
+  if (!safe) return { ok: false, error: 'Invalid media URL' };
+  try {
+    const entry = tabViews.get(tabId);
+    if (entry && !entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.downloadURL(safe);
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.downloadURL(safe);
+    } else {
+      return { ok: false, error: 'No window available' };
+    }
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
@@ -832,6 +929,10 @@ ipcMain.handle('rustnet:toggle-reader', async (_event, { tabId, isDark, labels }
 });
 
 app.whenReady().then(() => {
+  const cachePath = path.join(app.getPath('userData'), 'rustnet-blocklist.json');
+  loadCachedBlocklist(cachePath);
+  syncRemoteBlocklist(cachePath).catch(() => {});
+
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

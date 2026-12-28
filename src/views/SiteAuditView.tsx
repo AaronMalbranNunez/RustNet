@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useBrowser } from '../context/BrowserContext';
-import type { AuditElementIssue, AuditViewportPreset } from '../types/audit';
+import type { AuditElementIssue, AuditMediaItem, AuditViewportPreset } from '../types/audit';
+import { getDesktopBridge } from '../utils/desktopBridge';
 
 type AuditSection =
   | 'overview'
+  | 'media'
   | 'broken'
   | 'errors'
   | 'a11y'
@@ -84,11 +86,14 @@ export const SiteAuditView: React.FC = () => {
 
   const [section, setSection] = useState<AuditSection>('overview');
   const [netFilter, setNetFilter] = useState('');
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'video' | 'image'>('all');
+  const [mediaQuery, setMediaQuery] = useState('');
 
   const counts = useMemo(() => {
     if (!auditReport) {
-      return { broken: 0, errors: 0, a11y: 0, network: 0, perf: 0, storage: 0, seo: 0 };
+      return { media: 0, broken: 0, errors: 0, a11y: 0, network: 0, perf: 0, storage: 0, seo: 0 };
     }
+    const media = (auditReport.media?.videos.length || 0) + (auditReport.media?.images.length || 0);
     const broken =
       auditReport.broken.buttons.length +
       auditReport.broken.links.length +
@@ -115,6 +120,7 @@ export const SiteAuditView: React.FC = () => {
       auditReport.wipText.length;
 
     return {
+      media,
       broken,
       errors: auditReport.runtimeErrors.length,
       a11y,
@@ -124,6 +130,52 @@ export const SiteAuditView: React.FC = () => {
       seo,
     };
   }, [auditReport]);
+
+  const filteredVideos = useMemo(() => {
+    const list = auditReport?.media?.videos || [];
+    if (mediaFilter === 'image') return [];
+    const q = mediaQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((m) => m.filename.toLowerCase().includes(q) || m.url.toLowerCase().includes(q) || m.format.toLowerCase().includes(q));
+  }, [auditReport, mediaFilter, mediaQuery]);
+
+  const filteredImages = useMemo(() => {
+    const list = auditReport?.media?.images || [];
+    if (mediaFilter === 'video') return [];
+    const q = mediaQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((m) => m.filename.toLowerCase().includes(q) || m.url.toLowerCase().includes(q) || m.format.toLowerCase().includes(q));
+  }, [auditReport, mediaFilter, mediaQuery]);
+
+  const handleDownloadMedia = (item: AuditMediaItem) => {
+    const bridge = getDesktopBridge();
+    if (bridge && auditReport?.sourceTabId) {
+      bridge
+        .downloadMedia(auditReport.sourceTabId, item.url, item.filename)
+        .then((res) => {
+          showToast(res?.ok ? `${t('auditDownloadStarted')} ${item.filename}` : (res?.error || t('auditDownloadError')));
+        })
+        .catch(() => showToast(t('auditDownloadError')));
+      return;
+    }
+    try {
+      const a = document.createElement('a');
+      a.href = item.url;
+      a.download = item.filename || 'media';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast(`${t('auditDownloadStarted')} ${item.filename}`);
+    } catch {
+      showToast(t('auditDownloadError'));
+    }
+  };
+
+  const handleCopyUrl = (url: string) => {
+    navigator.clipboard?.writeText(url).then(() => showToast(t('auditCopiedUrl'))).catch(() => {});
+  };
 
   const filteredNetwork = useMemo(() => {
     if (!auditReport) return [];
@@ -185,6 +237,7 @@ export const SiteAuditView: React.FC = () => {
 
   const tabs: Array<{ id: AuditSection; label: string; count?: number }> = [
     { id: 'overview', label: t('auditTabOverview') },
+    { id: 'media', label: t('auditTabMedia'), count: counts.media },
     { id: 'broken', label: t('auditTabBroken'), count: counts.broken },
     { id: 'errors', label: t('auditTabErrors'), count: counts.errors },
     { id: 'a11y', label: t('auditTabA11y'), count: counts.a11y },
@@ -301,6 +354,7 @@ export const SiteAuditView: React.FC = () => {
       {section === 'overview' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
+            { id: 'media' as const, icon: 'perm_media', title: t('auditTabMedia'), value: counts.media, ok: true },
             { id: 'broken' as const, icon: 'link_off', title: t('auditTabBroken'), value: counts.broken, ok: counts.broken === 0 },
             { id: 'errors' as const, icon: 'bug_report', title: t('auditTabErrors'), value: counts.errors, ok: counts.errors === 0 },
             { id: 'a11y' as const, icon: 'accessibility_new', title: t('auditTabA11y'), value: counts.a11y, ok: counts.a11y === 0 },
@@ -308,7 +362,6 @@ export const SiteAuditView: React.FC = () => {
             { id: 'performance' as const, icon: 'speed', title: t('auditTabPerf'), value: `${auditReport.performance.loadMs || auditReport.performance.domContentLoadedMs} ms`, ok: counts.perf === 0 },
             { id: 'storage' as const, icon: 'database', title: t('auditTabStorage'), value: formatBytes(auditReport.storage.localStorage.totalBytes + auditReport.storage.sessionStorage.totalBytes + auditReport.storage.cookies.totalBytes), ok: true },
             { id: 'seo' as const, icon: 'travel_explore', title: 'SEO', value: auditReport.seo.titleOk && auditReport.seo.hasMetaDescription && auditReport.seo.h1Count === 1 ? 'OK' : `${counts.seo}`, ok: counts.seo === 0 },
-            { id: 'seo' as const, icon: 'text_fields', title: t('auditWipTitle'), value: auditReport.wipText.length, ok: auditReport.wipText.length === 0 },
           ].map((card) => (
             <button
               key={card.title}
@@ -334,6 +387,181 @@ export const SiteAuditView: React.FC = () => {
               </div>
             </button>
           ))}
+        </div>
+      )}
+
+      {section === 'media' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low p-0.5">
+              {([
+                { id: 'all', label: `${t('tabAll')} (${counts.media})` },
+                { id: 'video', label: `${t('tabVideos')} (${auditReport.media?.videos.length || 0})` },
+                { id: 'image', label: `${t('tabImages')} (${auditReport.media?.images.length || 0})` },
+              ] as const).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setMediaFilter(f.id)}
+                  className={`h-7 px-3 rounded-md text-[12px] font-semibold transition-colors cursor-pointer ${
+                    mediaFilter === f.id
+                      ? 'bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={mediaQuery}
+              onChange={(e) => setMediaQuery(e.target.value)}
+              placeholder={t('auditFilterMedia')}
+              aria-label={t('auditFilterMedia')}
+              className="h-8 w-64 max-w-full px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
+            />
+          </div>
+
+          {mediaFilter !== 'image' && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {t('auditMediaVideos')}
+                </h3>
+                <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  {filteredVideos.length}
+                </span>
+              </div>
+              {filteredVideos.length === 0 ? (
+                <div className="px-4 py-4 rounded-xl border border-light-outline-variant/50 dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {t('auditNoVideos')}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-light-outline-variant/50 dark:border-dark-outline-variant divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden">
+                  {filteredVideos.map((vid) => (
+                    <div key={vid.url} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue">
+                            {vid.format}
+                          </span>
+                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            {vid.source}
+                          </span>
+                          {vid.dimensions && (
+                            <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {vid.dimensions}
+                            </span>
+                          )}
+                          {vid.sizeBytes ? (
+                            <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {formatBytes(vid.sizeBytes)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                          {vid.filename}
+                        </div>
+                        <div className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                          {vid.url}
+                        </div>
+                        {vid.format === 'M3U8' && (
+                          <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                            {t('auditHlsNote')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyUrl(vid.url)}
+                          className="h-8 px-2.5 rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                          <span>{t('copy')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadMedia(vid)}
+                          className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-105 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
+                          <span>{t('auditDownloadBtn')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {mediaFilter !== 'video' && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  {t('auditMediaImages')}
+                </h3>
+                <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                  {filteredImages.length}
+                </span>
+              </div>
+              {filteredImages.length === 0 ? (
+                <div className="px-4 py-4 rounded-xl border border-light-outline-variant/50 dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  {t('auditNoImages')}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {filteredImages.map((img) => (
+                    <div
+                      key={img.url}
+                      className="rounded-xl border border-light-outline-variant/50 dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container overflow-hidden flex flex-col"
+                    >
+                      <div className="h-32 bg-black/5 dark:bg-black/30 flex items-center justify-center overflow-hidden">
+                        <img
+                          src={img.url}
+                          alt={img.filename}
+                          loading="lazy"
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            <span className="font-bold text-light-primary dark:text-electric-blue">{img.format}</span>
+                            <span>{img.dimensions || (img.sizeBytes ? formatBytes(img.sizeBytes) : '')}</span>
+                          </div>
+                          <div className="text-[12px] font-medium truncate text-light-on-surface dark:text-dark-on-surface">
+                            {img.filename}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyUrl(img.url)}
+                            aria-label={t('copyUrl')}
+                            title={t('copyUrl')}
+                            className="h-7 px-2 rounded-md border border-light-outline-variant/60 dark:border-dark-outline-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">content_copy</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadMedia(img)}
+                            className="flex-1 h-7 px-2.5 rounded-md bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:brightness-105 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">download</span>
+                            <span>{t('auditDownloadBtn')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 

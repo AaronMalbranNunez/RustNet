@@ -58,6 +58,16 @@ export interface AuditWipMatch {
   selector: string;
 }
 
+export interface AuditMediaItem {
+  kind: 'video' | 'image';
+  url: string;
+  filename: string;
+  format: string;
+  source: 'dom' | 'network' | 'performance' | 'iframe';
+  dimensions?: string;
+  sizeBytes?: number;
+}
+
 export interface SiteAuditReport {
   url: string;
   title: string;
@@ -111,6 +121,10 @@ export interface SiteAuditReport {
     };
   };
   wipText: AuditWipMatch[];
+  media: {
+    videos: AuditMediaItem[];
+    images: AuditMediaItem[];
+  };
 }
 
 export interface OverflowCheckResult {

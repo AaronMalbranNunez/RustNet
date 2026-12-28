@@ -129,6 +129,151 @@ if (isHttpPage) {
   } catch {
     // ignore if frame not ready
   }
+
+  // Anti-popunder, rotating ad-script neutralizer & invisible click-hijack overlay killer (JKAnime, Cuevana, etc.)
+  const antiPopunderScript = `(() => {
+    if (window.__rustnetPopShieldInstalled) return;
+    window.__rustnetPopShieldInstalled = true;
+    if (window.__rustnetShieldsEnabled === undefined) {
+      window.__rustnetShieldsEnabled = true;
+    }
+
+    const AD_POP_RE = /(zoneid|zone_id|popunder|clickid|click_id|subid|offer_id|aff_id|adzone|bannerid|afu\\.php|pop\\.php|popads|popcash|adsterra|exoclick|exosrv|realsrv|magsrv|tsyndicate|propellerads|hilltopads|clickadu|clickaine|adcash|galaksion|evadav|monetag|highperformanceformat|highrevenuegate|profitable|bet365|1xbet|caliente\\.mx|stake\\.com|bongacams|stripchat|chaturbate|livejasmin)/i;
+
+    let lastClickedAnchor = null;
+    let lastClickAt = 0;
+
+    document.addEventListener('click', (ev) => {
+      const target = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+      if (target && target.href && /^https?:\\/\\//i.test(target.href)) {
+        lastClickedAnchor = target.href;
+        lastClickAt = Date.now();
+      } else {
+        lastClickedAnchor = null;
+        lastClickAt = 0;
+      }
+    }, true);
+
+    const sameBase = (u1, u2) => {
+      try {
+        const a = new URL(u1).hostname.toLowerCase().split('.').slice(-2).join('.');
+        const b = new URL(u2).hostname.toLowerCase().split('.').slice(-2).join('.');
+        return a === b;
+      } catch {
+        return false;
+      }
+    };
+
+    const makeDummyWin = () => ({
+      closed: true,
+      focus() {},
+      blur() {},
+      close() {},
+      postMessage() {},
+      location: { href: 'about:blank' },
+      document: { write() {}, close() {} },
+    });
+
+    try {
+      const origOpen = window.open;
+      window.open = function (url, target, features) {
+        if (!window.__rustnetShieldsEnabled) {
+          return origOpen ? origOpen.call(window, url, target, features) : null;
+        }
+        const raw = typeof url === 'string' ? url : '';
+        if (!raw || raw === 'about:blank' || AD_POP_RE.test(raw)) {
+          return makeDummyWin();
+        }
+        const resolved = (() => {
+          try { return new URL(raw, location.href).href; } catch { return raw; }
+        })();
+        // Allow same-site popups and genuine clicks on real <a href> links
+        const fromRealAnchor = lastClickedAnchor && Date.now() - lastClickAt < 800 && sameBase(resolved, lastClickedAnchor);
+        if (!sameBase(resolved, location.href) && !fromRealAnchor) {
+          return makeDummyWin();
+        }
+        return origOpen ? origOpen.call(window, url, target, features) : null;
+      };
+    } catch {}
+
+    // Safely neutralize common streaming-site popunder loaders
+    try {
+      const noopObj = new Proxy({}, { get: () => () => {} });
+      for (const name of ['aclib', 'popMagic', 'betterJsPop']) {
+        if (!(name in window)) {
+          Object.defineProperty(window, name, {
+            configurable: true,
+            get() { return window.__rustnetShieldsEnabled ? noopObj : undefined; },
+            set() {},
+          });
+        }
+      }
+    } catch {}
+
+    const AD_IFRAME_RE = /(doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|exoclick|exosrv|realsrv|magsrv|syndication\\.|tsyndicate|trafficjunky|trafficstars|popads|popcash|propellerads|hilltopads|clickadu|adcash|galaksion|adsterra|highperformanceformat|highrevenuegate|profitable|a-ads\\.com|adskeeper|pubfuture|bidgear)/i;
+    const AD_LINK_RE = /(bet365|1xbet|caliente\\.mx|codere\\.|stake\\.com|melbet\\.|mostbet\\.|bongacams|stripchat|chaturbate|livejasmin|highperformanceformat|profitablecpmrate|profitablegatecpm)/i;
+
+    const cleanAds = () => {
+      if (!window.__rustnetShieldsEnabled || !document.body) return;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+
+      // Remove ad-network iframes & betting/cam floating links
+      for (const frame of document.querySelectorAll('iframe[src]')) {
+        if (AD_IFRAME_RE.test(frame.getAttribute('src') || '')) {
+          frame.remove();
+        }
+      }
+
+      // Remove invisible full-screen click-hijack overlays (common on JKAnime/AnimeFLV/Cuevana)
+      for (const el of document.querySelectorAll('div, a, ins, section')) {
+        const cs = getComputedStyle(el);
+        if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+        const z = parseInt(cs.zIndex, 10);
+        if (!Number.isFinite(z) || z < 50) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < vw * 0.55 || r.height < vh * 0.55) continue;
+        if (el.querySelector('video, input, select, textarea, form, iframe')) continue;
+
+        const isTransparent =
+          Number(cs.opacity) < 0.08 ||
+          cs.backgroundColor === 'rgba(0, 0, 0, 0)' ||
+          cs.backgroundColor === 'transparent';
+        const textLen = (el.innerText || '').trim().length;
+        if (isTransparent && textLen < 20) {
+          el.remove();
+          continue;
+        }
+        const a = el.tagName === 'A' ? el : el.querySelector('a[href]');
+        if (a && AD_LINK_RE.test(a.getAttribute('href') || '')) {
+          el.remove();
+        }
+      }
+    };
+
+    const startClean = () => {
+      if (window.__rustnetCleanObserver) return;
+      const target = document.documentElement || document.body;
+      if (!target) return;
+      const obs = new MutationObserver(cleanAds);
+      obs.observe(target, { childList: true, subtree: true });
+      window.__rustnetCleanObserver = obs;
+      window.setInterval(cleanAds, 550);
+      cleanAds();
+    };
+
+    if (document.documentElement) {
+      startClean();
+    } else {
+      document.addEventListener('DOMContentLoaded', startClean, { once: true });
+    }
+  })();`;
+
+  try {
+    webFrame.executeJavaScript(antiPopunderScript);
+  } catch {
+    // ignore if frame not ready
+  }
 }
 
 if (isYouTube) {

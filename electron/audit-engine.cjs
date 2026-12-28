@@ -556,6 +556,122 @@ function getAuditScript() {
       }
     } catch {}
 
+    // 11. Downloadable Media Detector (MP4/WebM/M3U8 videos & images)
+    const videoMap = new Map();
+    const imageMap = new Map();
+    const videoExtRe = /\\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\\?|#|$)/i;
+    const imageExtRe = /\\.(png|jpe?g|webp|gif|avif|svg)(\\?|#|$)/i;
+
+    const absUrl = (raw) => {
+      if (!raw || typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.startsWith('blob:')) return '';
+      if (trimmed.startsWith('data:image/')) return trimmed.length > 180 ? trimmed : '';
+      try {
+        const u = new URL(trimmed, location.href);
+        if (u.protocol === 'http:' || u.protocol === 'https:') return u.toString();
+      } catch {}
+      return '';
+    };
+
+    const guessName = (rawUrl, fallback) => {
+      if (rawUrl.startsWith('data:image/')) {
+        const m = rawUrl.match(/^data:image\\/([a-z0-9+]+)/i);
+        return fallback + '.' + ((m && m[1]) ? m[1].replace('svg+xml', 'svg') : 'png');
+      }
+      try {
+        const p = new URL(rawUrl).pathname;
+        const base = p.split('/').filter(Boolean).pop() || fallback;
+        return decodeURIComponent(base).slice(0, 80);
+      } catch {
+        return fallback;
+      }
+    };
+
+    const guessFmt = (rawUrl, fallback) => {
+      if (rawUrl.startsWith('data:image/')) {
+        const m = rawUrl.match(/^data:image\\/([a-z0-9+]+)/i);
+        return m ? m[1].replace('svg+xml', 'svg').toUpperCase() : fallback;
+      }
+      const m = rawUrl.match(/\\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd|png|jpe?g|webp|gif|avif|svg)(\\?|#|$)/i);
+      return m ? m[1].toUpperCase().replace('JPEG', 'JPG') : fallback;
+    };
+
+    const addVideo = (rawUrl, source, sizeBytes, dimensions) => {
+      const url = absUrl(rawUrl);
+      if (!url || videoMap.has(url) || videoMap.size >= 40) return;
+      videoMap.set(url, {
+        kind: 'video',
+        url,
+        filename: guessName(url, 'video-' + (videoMap.size + 1) + '.mp4'),
+        format: guessFmt(url, 'MP4'),
+        source,
+        sizeBytes: sizeBytes || undefined,
+        dimensions: dimensions || undefined,
+      });
+    };
+
+    const addImage = (rawUrl, source, sizeBytes, dimensions) => {
+      const url = absUrl(rawUrl);
+      if (!url || imageMap.has(url) || imageMap.size >= 80) return;
+      imageMap.set(url, {
+        kind: 'image',
+        url,
+        filename: guessName(url, 'image-' + (imageMap.size + 1)),
+        format: guessFmt(url, 'IMG'),
+        source,
+        sizeBytes: sizeBytes || undefined,
+        dimensions: dimensions || undefined,
+      });
+    };
+
+    for (const v of document.querySelectorAll('video')) {
+      const dims = v.videoWidth && v.videoHeight ? v.videoWidth + '×' + v.videoHeight : undefined;
+      if (v.currentSrc) addVideo(v.currentSrc, 'dom', 0, dims);
+      if (v.getAttribute('src')) addVideo(v.getAttribute('src'), 'dom', 0, dims);
+      if (v.getAttribute('poster')) addImage(v.getAttribute('poster'), 'dom');
+      for (const s of v.querySelectorAll('source[src]')) {
+        addVideo(s.getAttribute('src'), 'dom', 0, dims);
+      }
+    }
+
+    for (const a of document.querySelectorAll('a[href]')) {
+      const h = a.getAttribute('href') || '';
+      if (videoExtRe.test(h)) addVideo(h, 'dom');
+    }
+
+    for (const img of document.querySelectorAll('img')) {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth < 32 && img.naturalHeight < 32) continue;
+      const dims = img.naturalWidth && img.naturalHeight ? img.naturalWidth + '×' + img.naturalHeight : undefined;
+      const src = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || '';
+      if (src) addImage(src, 'dom', 0, dims);
+    }
+
+    for (const el of document.querySelectorAll('[style*="background-image"]')) {
+      const bg = getComputedStyle(el).backgroundImage || '';
+      const m = bg.match(/url\\(["']?([^"')]+)["']?\\)/i);
+      if (m && m[1]) addImage(m[1], 'dom');
+    }
+
+    try {
+      const entries = performance.getEntriesByType('resource') || [];
+      for (const r of entries) {
+        const name = String(r.name || '');
+        const size = r.transferSize || r.encodedBodySize || r.decodedBodySize || 0;
+        if (videoExtRe.test(name) || r.initiatorType === 'video') {
+          addVideo(name, 'performance', size);
+        } else if (imageExtRe.test(name) || (r.initiatorType === 'img' && size > 1500)) {
+          addImage(name, 'performance', size);
+        }
+      }
+    } catch {}
+
+    for (const n of state.network) {
+      if (!n || !n.url) continue;
+      if (videoExtRe.test(n.url)) addVideo(n.url, 'network', n.payloadBytes);
+      else if (imageExtRe.test(n.url)) addImage(n.url, 'network', n.payloadBytes);
+    }
+
     // Score calculation (0 - 100)
     const penalties =
       Math.min(20, buttons.length * 2 + links.length * 2 + images.length * 6 + forms.length * 3) +
@@ -601,6 +717,10 @@ function getAuditScript() {
         },
       },
       wipText,
+      media: {
+        videos: Array.from(videoMap.values()),
+        images: Array.from(imageMap.values()),
+      },
     };
   })();`;
 }

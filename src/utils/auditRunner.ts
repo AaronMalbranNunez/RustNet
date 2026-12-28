@@ -2,6 +2,7 @@ import type {
   AuditContrastIssue,
   AuditElementIssue,
   AuditHeavyResource,
+  AuditMediaItem,
   AuditNetworkEntry,
   AuditOverflowIssue,
   AuditRuntimeError,
@@ -454,6 +455,76 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
     Math.min(12, (!titleOk ? 4 : 0) + (!metaDescription ? 3 : 0) + (h1Els.length !== 1 ? 3 : 0) + (imagesWithoutAlt.length > 0 ? 2 : 0)) +
     Math.min(10, wipText.length * 2);
 
+  // Downloadable media detector (videos & images)
+  const videoMap = new Map<string, AuditMediaItem>();
+  const imageMap = new Map<string, AuditMediaItem>();
+  const videoExtRe = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i;
+  const imageExtRe = /\.(png|jpe?g|webp|gif|avif|svg)(\?|#|$)/i;
+
+  const absUrl = (raw: string | null | undefined): string => {
+    if (!raw) return '';
+    const t = raw.trim();
+    if (!t || t.startsWith('blob:')) return '';
+    if (t.startsWith('data:image/')) return t.length > 180 ? t : '';
+    try {
+      const u = new URL(t, location.href);
+      return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : '';
+    } catch {
+      return '';
+    }
+  };
+  const guessName = (url: string, fb: string) => {
+    if (url.startsWith('data:image/')) {
+      const m = url.match(/^data:image\/([a-z0-9+]+)/i);
+      return `${fb}.${m ? m[1].replace('svg+xml', 'svg') : 'png'}`;
+    }
+    try {
+      const base = new URL(url).pathname.split('/').filter(Boolean).pop() || fb;
+      return decodeURIComponent(base).slice(0, 80);
+    } catch {
+      return fb;
+    }
+  };
+  const guessFmt = (url: string, fb: string) => {
+    if (url.startsWith('data:image/')) {
+      const m = url.match(/^data:image\/([a-z0-9+]+)/i);
+      return m ? m[1].replace('svg+xml', 'svg').toUpperCase() : fb;
+    }
+    const m = url.match(/\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd|png|jpe?g|webp|gif|avif|svg)(\?|#|$)/i);
+    return m ? m[1].toUpperCase().replace('JPEG', 'JPG') : fb;
+  };
+  const addVideo = (raw: string | null | undefined, source: AuditMediaItem['source'], sizeBytes?: number, dimensions?: string) => {
+    const url = absUrl(raw);
+    if (!url || videoMap.has(url) || videoMap.size >= 40) return;
+    videoMap.set(url, { kind: 'video', url, filename: guessName(url, `video-${videoMap.size + 1}.mp4`), format: guessFmt(url, 'MP4'), source, sizeBytes: sizeBytes || undefined, dimensions });
+  };
+  const addImage = (raw: string | null | undefined, source: AuditMediaItem['source'], sizeBytes?: number, dimensions?: string) => {
+    const url = absUrl(raw);
+    if (!url || imageMap.has(url) || imageMap.size >= 80) return;
+    imageMap.set(url, { kind: 'image', url, filename: guessName(url, `image-${imageMap.size + 1}`), format: guessFmt(url, 'IMG'), source, sizeBytes: sizeBytes || undefined, dimensions });
+  };
+
+  for (const v of Array.from(root.querySelectorAll('video'))) {
+    const dims = v.videoWidth && v.videoHeight ? `${v.videoWidth}×${v.videoHeight}` : undefined;
+    if (v.currentSrc) addVideo(v.currentSrc, 'dom', 0, dims);
+    if (v.getAttribute('src')) addVideo(v.getAttribute('src'), 'dom', 0, dims);
+    if (v.getAttribute('poster')) addImage(v.getAttribute('poster'), 'dom');
+    for (const s of Array.from(v.querySelectorAll('source[src]'))) addVideo(s.getAttribute('src'), 'dom', 0, dims);
+  }
+  for (const a of Array.from(root.querySelectorAll('a[href]'))) {
+    if (videoExtRe.test(a.getAttribute('href') || '')) addVideo(a.getAttribute('href'), 'dom');
+  }
+  for (const img of Array.from(root.querySelectorAll('img'))) {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth < 32 && img.naturalHeight < 32) continue;
+    const dims = img.naturalWidth && img.naturalHeight ? `${img.naturalWidth}×${img.naturalHeight}` : undefined;
+    addImage(img.currentSrc || img.getAttribute('src'), 'dom', 0, dims);
+  }
+  for (const r of performance.getEntriesByType('resource') as PerformanceResourceTiming[]) {
+    const size = r.transferSize || r.encodedBodySize || r.decodedBodySize || 0;
+    if (videoExtRe.test(r.name) || r.initiatorType === 'video') addVideo(r.name, 'performance', size);
+    else if (imageExtRe.test(r.name) || (r.initiatorType === 'img' && size > 1500)) addImage(r.name, 'performance', size);
+  }
+
   return {
     url: location.href,
     title,
@@ -491,5 +562,9 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
       },
     },
     wipText,
+    media: {
+      videos: Array.from(videoMap.values()),
+      images: Array.from(imageMap.values()),
+    },
   };
 }

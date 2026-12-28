@@ -1,6 +1,8 @@
-// Fast built-in ad, tracker, popunder & YouTube shield engine (zero external deps)
+// Fast built-in + live-synced remote ad, tracker, popunder & streaming-site shield engine
+const fs = require('fs');
+const https = require('https');
 
-const AD_DOMAINS = new Set([
+const BUILTIN_AD_DOMAINS = new Set([
   // Google / YouTube Ad & Tracking
   'doubleclick.net',
   'googlesyndication.com',
@@ -116,8 +118,14 @@ const AD_DOMAINS = new Set([
   'revcontent.com',
   'zergnet.com',
   'content.ad',
+  'adskeeper.com',
+  'adskeeper.co.uk',
+  'pubfuture.com',
+  'bidgear.com',
+  'adtrue.com',
+  'optad360.com',
 
-  // Popunder / Aggressive Ad Networks
+  // Streaming / Anime / Popunder / Aggressive Redirect Networks (JKAnime, AnimeFLV, Cuevana, etc.)
   'popads.net',
   'popcash.net',
   'propellerads.com',
@@ -125,23 +133,45 @@ const AD_DOMAINS = new Set([
   'exoclick.com',
   'exosrv.com',
   'realsrv.com',
+  'magsrv.com',
+  'tsyndicate.com',
+  'adspyglass.com',
   'trafficjunky.net',
   'trafficjunky.com',
+  'trafficstars.com',
+  'trafficfactory.biz',
   'juicyads.com',
+  'plugrush.com',
+  'ero-advertising.com',
   'adsterra.com',
   'highperformanceformat.com',
+  'highrevenuegate.com',
   'highcpmgate.com',
   'profitablegatecpm.com',
+  'profitablecpmrate.com',
   'effectivegatecpm.com',
   'topcreativeformat.com',
   'hilltopads.net',
   'clickadu.com',
+  'clickaine.com',
   'admaven.com',
   'ad-maven.com',
+  'adcash.com',
+  'acscdn.com',
+  'onclkds.com',
   'onclickmax.com',
   'onclickalgo.com',
   'onclickmega.com',
+  'onclickperformance.com',
+  'galaksion.com',
+  'evadav.com',
+  'richads.com',
+  'pushub.net',
+  'pushground.com',
   'pushwelcome.com',
+  'rollerads.com',
+  'kadam.net',
+  'bidvertiser.com',
   'monetag.com',
   'alwingulla.com',
   'ouo.press',
@@ -154,6 +184,41 @@ const AD_DOMAINS = new Set([
   'yadro.ru',
   'an.yandex.ru',
   'mc.yandex.ru',
+  'xlirdr.com',
+  'syndication.exosrv.com',
+  's.magsrv.com',
+  'a.realsrv.com',
+  'a.magsrv.com',
+  'a.exosrv.com',
+  'go.magsrv.com',
+  'chaturbate.com',
+  'bongacams.com',
+  'stripchat.com',
+  'livejasmin.com',
+  'cam4.com',
+  'bet365.com',
+  '1xbet.com',
+  'caliente.mx',
+  'codere.com',
+  'stake.com',
+  'melbet.com',
+  'mostbet.com',
+  'bc.game',
+  'rushbet.co',
+  'betano.com',
+  'doradobet.com',
+  'betplay.com.co',
+  'inkabet.pe',
+  'novibet.com',
+  'shorte.st',
+  'adf.ly',
+  'linkvertise.com',
+  'shrinkme.io',
+  'clk.sh',
+  'gplinks.co',
+  'ouo.today',
+  'cuty.io',
+  'exe.io',
 
   // Trackers, Session Recorders & Analytics Pixels
   'facebook.net',
@@ -193,12 +258,120 @@ const AD_DOMAINS = new Set([
   'onetrust.com',
 ]);
 
-// High-confidence ad/tracking URL paths (safe against false positives on normal pages)
+// Populated at runtime from cached public hosts blocklists (adds ~70,000+ domains with 0 installer bloat)
+let REMOTE_AD_DOMAINS = new Set();
+
+const REMOTE_BLOCKLIST_URLS = [
+  'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext',
+  'https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts',
+];
+
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseHostsDomains(rawText, targetSet) {
+  const lines = String(rawText || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line[0] === '#') continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2) continue;
+    const ip = parts[0];
+    if (ip !== '0.0.0.0' && ip !== '127.0.0.1') continue;
+    const domain = parts[1].toLowerCase().replace(/\.$/, '');
+    if (!domain || domain === 'localhost' || domain === 'localhost.localdomain' || domain === 'local' || !domain.includes('.')) {
+      continue;
+    }
+    targetSet.add(domain);
+  }
+}
+
+function fetchText(url, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'RustNetBrowser/1.0' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        fetchText(res.headers.location, timeoutMs).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode}`));
+        return;
+      }
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > 8 * 1024 * 1024) {
+          req.destroy();
+          reject(new Error('List too large'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error('Timeout'));
+    });
+    req.on('error', reject);
+  });
+}
+
+function loadCachedBlocklist(cacheFilePath) {
+  try {
+    if (!fs.existsSync(cacheFilePath)) return { loaded: 0, updatedAt: 0 };
+    const raw = JSON.parse(fs.readFileSync(cacheFilePath, 'utf8'));
+    if (Array.isArray(raw?.domains) && raw.domains.length > 0) {
+      REMOTE_AD_DOMAINS = new Set(raw.domains);
+      return { loaded: REMOTE_AD_DOMAINS.size, updatedAt: Number(raw.updatedAt) || 0 };
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return { loaded: 0, updatedAt: 0 };
+}
+
+async function syncRemoteBlocklist(cacheFilePath) {
+  const cached = loadCachedBlocklist(cacheFilePath);
+  if (cached.loaded > 1000 && Date.now() - cached.updatedAt < ONE_DAY_MS) {
+    return cached.loaded;
+  }
+  const merged = new Set();
+  for (const url of REMOTE_BLOCKLIST_URLS) {
+    try {
+      const txt = await fetchText(url);
+      parseHostsDomains(txt, merged);
+    } catch {
+      // keep trying next list
+    }
+  }
+  if (merged.size > 500) {
+    REMOTE_AD_DOMAINS = merged;
+    try {
+      fs.writeFileSync(
+        cacheFilePath,
+        JSON.stringify({ updatedAt: Date.now(), domains: Array.from(merged) }),
+        'utf8'
+      );
+    } catch {
+      // ignore disk write error
+    }
+  }
+  return REMOTE_AD_DOMAINS.size;
+}
+
+// High-confidence ad/tracker/popunder URL paths
 const AD_PATH_RE =
-  /(\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event)/i;
+  /(\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/pop\.php|\/afu\.php|\/aclib\.js|\/invoke\.js|\/atoptions|\/script\/pop|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event|\/banners?\/|\/publicidad\/|\/vast[\w.-]*\.xml|\/vpaid[\w.-]*\.js|\/rtb\/|\/adclick|\/adview)/i;
+
+// Suspicious popunder / affiliate redirect query strings used by rotating streaming-site ads
+const AD_QUERY_RE =
+  /[?&](zoneid|zone_id|popunder|clickid|click_id|subid|sub_id|offer_id|aff_id|campaign_id|creative_id|ad_id|adzone|pubid|bannerid|b_id)=/i;
 
 // Subdomain prefixes that strongly indicate dedicated ad/tracking servers on third-party requests
-const AD_SUBDOMAIN_RE = /^(ads?|adserver|adservice|adsystem|pagead\d*|pop|popunder|trk|tracker|telemetry|analytics|pixel|events?|beacon)\./i;
+const AD_SUBDOMAIN_RE = /^(ads?|adserver|adservice|adsystem|pagead\d*|pop|popunder|trk|tracker|telemetry|analytics|pixel|events?|beacon|syndication|rtb|clicks?|go|out|track|cdn-ads|banners?)\./i;
 
 const YOUTUBE_HOST_RE = /(^|\.)(youtube\.com|youtube-nocookie\.com)$/i;
 
@@ -208,6 +381,10 @@ const GLOBAL_AD_CSS = `
   .adsbygoogle-noablate,
   [id^="google_ads_"],
   [id^="div-gpt-ad"],
+  [id*="ScriptRoot"],
+  [id*="adcash"],
+  [id*="adsbox"],
+  [class*="adsbox"],
   [data-ad-slot],
   [data-ad-unit],
   [data-ad-client],
@@ -230,9 +407,40 @@ const GLOBAL_AD_CSS = `
   iframe[src*="outbrain.com"],
   iframe[src*="mgid.com"],
   iframe[src*="exoclick.com"],
+  iframe[src*="exosrv.com"],
+  iframe[src*="realsrv.com"],
+  iframe[src*="magsrv.com"],
+  iframe[src*="syndication."],
+  iframe[src*="tsyndicate"],
   iframe[src*="trafficjunky"],
+  iframe[src*="trafficstars"],
   iframe[src*="popads.net"],
+  iframe[src*="popcash.net"],
+  iframe[src*="propellerads"],
+  iframe[src*="hilltopads"],
+  iframe[src*="clickadu"],
+  iframe[src*="adcash"],
+  iframe[src*="galaksion"],
   iframe[src*="adsterra"],
+  iframe[src*="highperformanceformat"],
+  iframe[src*="highrevenuegate"],
+  iframe[src*="profitable"],
+  iframe[src*="a-ads.com"],
+  iframe[src*="adskeeper"],
+  a[href*="bet365"],
+  a[href*="1xbet"],
+  a[href*="caliente.mx"],
+  a[href*="codere."],
+  a[href*="stake.com"],
+  a[href*="melbet."],
+  a[href*="mostbet."],
+  a[href*="bongacams"],
+  a[href*="stripchat"],
+  a[href*="chaturbate"],
+  a[href*="livejasmin"],
+  a[href*="highperformanceformat"],
+  a[href*="profitablecpmrate"],
+  a[href*="profitablegatecpm"],
   [aria-label="Advertisement"],
   [aria-label="Publicidad"],
   [aria-label="Anuncio"],
@@ -250,7 +458,12 @@ const GLOBAL_AD_CSS = `
   .sponsored-content,
   .native-ad,
   .publi-container,
-  .publicidad-banner {
+  .publicidad,
+  .publicidad-banner,
+  .ads-container,
+  .ads-wrapper,
+  .ad_banner,
+  #banner_ad {
     display: none !important;
     visibility: hidden !important;
     max-height: 0 !important;
@@ -297,7 +510,7 @@ const YOUTUBE_AD_CSS = `
 function matchDomainSet(hostname) {
   let host = hostname.toLowerCase().replace(/\.$/, '');
   while (host) {
-    if (AD_DOMAINS.has(host)) return true;
+    if (BUILTIN_AD_DOMAINS.has(host) || REMOTE_AD_DOMAINS.has(host)) return true;
     const dot = host.indexOf('.');
     if (dot === -1) break;
     host = host.slice(dot + 1);
@@ -349,25 +562,27 @@ function shouldBlockRequest(details) {
     return false;
   }
 
-  // Direct domain match (O(depth) hash lookups)
+  // Match built-in list OR live-synced 70k+ hosts blocklist
   if (matchDomainSet(host)) {
     return true;
   }
 
-  // Known ad / tracker URL path patterns (YouTube ad endpoints, prebid, adsbygoogle, etc.)
+  // Known ad / tracker / popunder URL paths
   if (AD_PATH_RE.test(rawUrl)) {
     return true;
   }
 
-  // Third-party dedicated ad/tracker subdomains (never block first-party resources)
-  if (resourceType === 'script' || resourceType === 'subFrame' || resourceType === 'image' || resourceType === 'xhr' || resourceType === 'other') {
-    let referrerHost = '';
-    try {
-      if (details.referrer) referrerHost = new URL(details.referrer).hostname;
-    } catch {
-      // ignore
-    }
-    if (referrerHost && !isSameSite(host, referrerHost) && AD_SUBDOMAIN_RE.test(host)) {
+  // Third-party checks (never break first-party scripts/assets)
+  let referrerHost = '';
+  try {
+    if (details.referrer) referrerHost = new URL(details.referrer).hostname;
+  } catch {
+    // ignore
+  }
+  const isThirdParty = Boolean(referrerHost && !isSameSite(host, referrerHost));
+
+  if (isThirdParty && (resourceType === 'script' || resourceType === 'subFrame' || resourceType === 'image' || resourceType === 'xhr' || resourceType === 'other')) {
+    if (AD_SUBDOMAIN_RE.test(host) || AD_QUERY_RE.test(rawUrl)) {
       return true;
     }
   }
@@ -375,11 +590,25 @@ function shouldBlockRequest(details) {
   return false;
 }
 
-function shouldBlockPopup(rawUrl) {
+function shouldBlockPopup(rawUrl, sourceUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return matchDomainSet(parsed.hostname) || AD_PATH_RE.test(rawUrl);
+    if (matchDomainSet(parsed.hostname) || AD_PATH_RE.test(rawUrl) || AD_QUERY_RE.test(rawUrl)) {
+      return true;
+    }
+    if (sourceUrl) {
+      try {
+        const srcHost = new URL(sourceUrl).hostname;
+        // Block cross-origin ad/redirect subdomains trying to pop under
+        if (!isSameSite(parsed.hostname, srcHost) && AD_SUBDOMAIN_RE.test(parsed.hostname)) {
+          return true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return false;
   } catch {
     return false;
   }
@@ -389,6 +618,10 @@ module.exports = {
   GLOBAL_AD_CSS,
   YOUTUBE_AD_CSS,
   isYouTubeHost,
+  isSameSite,
   shouldBlockRequest,
   shouldBlockPopup,
+  loadCachedBlocklist,
+  syncRemoteBlocklist,
+  getBlocklistSize: () => BUILTIN_AD_DOMAINS.size + REMOTE_AD_DOMAINS.size,
 };
