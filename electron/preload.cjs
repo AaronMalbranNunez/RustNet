@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   closeWindow: () => ipcRenderer.send('rustnet:window-close'),
   toggleReaderMode: (tabId, isDark, labels) =>
     ipcRenderer.invoke('rustnet:toggle-reader', { tabId, isDark, labels }),
+  runAudit: (tabId) => ipcRenderer.invoke('rustnet:run-audit', { tabId }),
+  setViewportWidth: (tabId, width) => ipcRenderer.invoke('rustnet:set-viewport', { tabId, width }),
   onTabUpdated: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('rustnet:tab-updated', listener);

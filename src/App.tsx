@@ -20,12 +20,14 @@ import { PrivacySettingsView } from './views/PrivacySettingsView';
 import { PrivateWindowView } from './views/PrivateWindowView';
 import { ReaderModeView } from './views/ReaderModeView';
 import { SearchResultsView } from './views/SearchResultsView';
+import { SiteAuditView } from './views/SiteAuditView';
 import { VideoSearchView } from './views/VideoSearchView';
 
 const BrowserViewport: React.FC = () => {
-  const { activeTab, toast, reloadPulse, toggleReaderMode, t } = useBrowser();
+  const { activeTab, toast, reloadPulse, toggleReaderMode, viewportPreset, t } = useBrowser();
   const [readerScale, setReaderScale] = useState(1);
   const inlineReaderOn = Boolean(activeTab.readerActive && activeTab.route !== 'web' && activeTab.route !== 'reader');
+  const previewSimWidth = viewportPreset !== 'auto' && activeTab.route !== 'web' && activeTab.route !== 'audit' ? viewportPreset : undefined;
 
   const renderView = () => {
     switch (activeTab.route) {
@@ -45,6 +47,8 @@ const BrowserViewport: React.FC = () => {
         return <ReaderModeView />;
       case 'tools':
         return <PowerToolsView />;
+      case 'audit':
+        return <SiteAuditView />;
       case 'settings-privacy':
         return <PrivacySettingsView />;
       case 'settings-account':
@@ -109,10 +113,13 @@ const BrowserViewport: React.FC = () => {
       )}
       <main
         key={`${activeTab.id}-${activeTab.route}-${reloadPulse}`}
-        className={`flex-1 min-w-0 transition-colors ${
+        className={`flex-1 min-w-0 transition-all ${
           inlineReaderOn ? 'bg-[#FAF7F2] dark:bg-[#0F131D] max-w-5xl w-full mx-auto px-2 sm:px-6' : ''
-        }`}
-        style={inlineReaderOn ? { zoom: readerScale } : undefined}
+        } ${previewSimWidth ? 'mx-auto border-x border-light-outline-variant/60 dark:border-dark-outline-variant shadow-xl' : ''}`}
+        style={{
+          ...(inlineReaderOn ? { zoom: readerScale } : {}),
+          ...(previewSimWidth ? { maxWidth: `${previewSimWidth}px`, width: '100%' } : {}),
+        }}
       >
         {renderView()}
       </main>

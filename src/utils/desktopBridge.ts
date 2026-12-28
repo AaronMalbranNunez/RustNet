@@ -47,6 +47,11 @@ export interface RustNetDesktopBridge {
     isDark: boolean,
     labels: { exitLabel: string; minReadLabel: string; noContentLabel: string }
   ) => Promise<{ active: boolean; ok: boolean; reason?: string }>;
+  runAudit: (tabId: string) => Promise<{ ok: boolean; report?: import('../types/audit').SiteAuditReport; error?: string }>;
+  setViewportWidth: (
+    tabId: string,
+    width: import('../types/audit').AuditViewportPreset
+  ) => Promise<import('../types/audit').OverflowCheckResult>;
   onTabUpdated: (cb: (payload: DesktopTabUpdate) => void) => () => void;
   onBlockedCount: (cb: (payload: { tabId: string; count: number }) => void) => () => void;
   onOpenUrlInNewTab: (cb: (payload: { url: string; isPrivate: boolean }) => void) => () => void;

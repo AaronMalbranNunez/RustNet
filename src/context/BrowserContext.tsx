@@ -11,6 +11,8 @@ import {
 } from '../data/seedData';
 import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
 import { getDesktopBridge, isDesktopBrowser } from '../utils/desktopBridge';
+import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
+import type { AuditViewportPreset, SiteAuditReport } from '../types/audit';
 import type {
   BangItem,
   BookmarkItem,
@@ -98,6 +100,11 @@ interface BrowserContextValue {
   reloadPulse: number;
   activeDomain: string;
   currentBlockedCount: number;
+  viewportPreset: AuditViewportPreset;
+  setViewportPreset: (preset: AuditViewportPreset) => void;
+  auditReport: SiteAuditReport | null;
+  auditRunning: boolean;
+  runSiteAudit: (sourceTabId?: string) => void;
 }
 
 const DEFAULT_PRIVACY: PrivacySettings = {
@@ -161,6 +168,8 @@ function getRouteMeta(route: RouteId, query?: string, articleId?: string, lang: 
     }
     case 'tools':
       return { title: dict.tabPowerTools || 'Power Tools', icon: 'handyman', url: 'rustnet://tools' };
+    case 'audit':
+      return { title: dict.tabAudit || 'Site Audit', icon: 'troubleshoot', url: 'rustnet://audit' };
     case 'settings-privacy':
       return { title: dict.tabPrivacy || 'Settings — Privacy & Shields', icon: 'settings', url: 'rustnet://settings/privacy' };
     case 'settings-account':
@@ -262,6 +271,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [dateFilter, setDateFilter] = useState('Any time');
   const [toast, setToast] = useState<string | null>(null);
   const [reloadPulse, setReloadPulse] = useState(0);
+  const [viewportPreset, setViewportPresetState] = useState<AuditViewportPreset>('auto');
+  const [auditReport, setAuditReport] = useState<SiteAuditReport | null>(null);
+  const [auditRunning, setAuditRunning] = useState(false);
+
+  useEffect(() => {
+    installLocalAuditCollectors();
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -804,6 +820,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (lower === 'rustnet://newtab') return navigate('newtab');
       if (lower === 'rustnet://private') return navigate('private', { isPrivate: true });
       if (lower === 'rustnet://tools') return navigate('tools');
+      if (lower === 'rustnet://audit') return navigate('audit');
       if (lower.startsWith('rustnet://reader')) {
         const matched = Object.keys(READER_ARTICLES).find((id) => lower.includes(id));
         return navigate('reader', { articleId: matched || 'memory-safety' });
@@ -1053,6 +1070,101 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ? 94
       : 42;
 
+  const setViewportPreset = useCallback(
+    (preset: AuditViewportPreset) => {
+      setViewportPresetState(preset);
+      const bridge = getDesktopBridge();
+      const targetTab = tabs.find((tab) => tab.id === activeTab.id);
+      if (bridge && targetTab?.route === 'web') {
+        bridge.setViewportWidth(targetTab.id, preset).then((res) => {
+          setAuditReport((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  viewportPreset: preset,
+                  innerWidth: res.innerWidth || prev.innerWidth,
+                  scrollWidth: res.scrollWidth || prev.scrollWidth,
+                  accessibility: { ...prev.accessibility, overflow: res.overflow || [] },
+                }
+              : prev
+          );
+          const count = res.overflow?.length || 0;
+          showToast(
+            `${preset === 'auto' ? t('vpAuto') : `${preset}px`} · ${count} ${t('auditOverflowShort')}`
+          );
+        });
+        return;
+      }
+
+      window.setTimeout(() => {
+        const res = checkLocalOverflow(preset);
+        setAuditReport((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewportPreset: preset,
+                innerWidth: res.innerWidth,
+                scrollWidth: res.scrollWidth,
+                accessibility: { ...prev.accessibility, overflow: res.overflow },
+              }
+            : prev
+        );
+        showToast(
+          `${preset === 'auto' ? t('vpAuto') : `${preset}px`} · ${res.overflow.length} ${t('auditOverflowShort')}`
+        );
+      }, 120);
+    },
+    [activeTab.id, tabs, showToast, t]
+  );
+
+  const runSiteAudit = useCallback(
+    (explicitSourceId?: string) => {
+      const targetId = explicitSourceId || (activeTab.route === 'audit' && auditReport?.sourceTabId ? auditReport.sourceTabId : activeTab.id);
+      const targetTab = tabs.find((tab) => tab.id === targetId) || activeTab;
+      const bridge = getDesktopBridge();
+      setAuditRunning(true);
+
+      const finishWithReport = (report: SiteAuditReport) => {
+        setAuditReport(report);
+        setAuditRunning(false);
+        openSettingsTab('audit');
+        showToast(`${t('auditDoneToast')} ${report.score}/100`);
+      };
+
+      if (bridge && targetTab.route === 'web') {
+        bridge
+          .runAudit(targetTab.id)
+          .then((res) => {
+            if (res?.ok && res.report) {
+              finishWithReport({
+                ...res.report,
+                viewportPreset,
+                sourceTabId: targetTab.id,
+                isDesktopWeb: true,
+              });
+            } else {
+              setAuditRunning(false);
+              showToast(res?.error || t('auditErrorToast'));
+            }
+          })
+          .catch(() => {
+            setAuditRunning(false);
+            showToast(t('auditErrorToast'));
+          });
+        return;
+      }
+
+      try {
+        const localReport = runLocalPageAudit(targetTab.id, viewportPreset);
+        finishWithReport(localReport);
+      } catch {
+        setAuditRunning(false);
+        showToast(t('auditErrorToast'));
+      }
+    },
+    [activeTab, auditReport?.sourceTabId, tabs, viewportPreset, openSettingsTab, showToast, t]
+  );
+
   return (
     <BrowserContext.Provider
       value={{
@@ -1117,6 +1229,11 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         reloadPulse,
         activeDomain,
         currentBlockedCount,
+        viewportPreset,
+        setViewportPreset,
+        auditReport,
+        auditRunning,
+        runSiteAudit,
       }}
     >
       {children}

@@ -1,0 +1,612 @@
+// Self-contained site audit & live telemetry collector script for Electron WebContentsView.
+// Zero external dependencies. Safe against cross-origin errors and opaque responses.
+
+function getCollectorBootstrapScript() {
+  return `(() => {
+    if (window.__rustnetAuditHooked) return;
+    window.__rustnetAuditHooked = true;
+
+    const MAX_ERRORS = 100;
+    const MAX_NET = 150;
+    const state = (window.__rustnetAuditState = {
+      errors: [],
+      network: [],
+    });
+
+    const nowTime = () => {
+      const d = new Date();
+      return d.toTimeString().slice(0, 8);
+    };
+
+    const pushError = (item) => {
+      state.errors.unshift({ ...item, timestamp: nowTime() });
+      if (state.errors.length > MAX_ERRORS) state.errors.length = MAX_ERRORS;
+    };
+
+    const pushNet = (item) => {
+      state.network.unshift({ ...item, timestamp: nowTime() });
+      if (state.network.length > MAX_NET) state.network.length = MAX_NET;
+    };
+
+    window.addEventListener('error', (ev) => {
+      const msg = ev && ev.message ? String(ev.message) : 'Runtime script error';
+      const src = ev && ev.filename ? String(ev.filename) + (ev.lineno ? ':' + ev.lineno : '') : '';
+      pushError({ kind: 'error', message: msg, source: src });
+    });
+
+    window.addEventListener('unhandledrejection', (ev) => {
+      const reason = ev && ev.reason;
+      const msg = reason && reason.message ? String(reason.message) : String(reason || 'Unhandled rejection');
+      pushError({ kind: 'unhandledrejection', message: msg });
+    });
+
+    // Wrap window.fetch safely (handles getter-only descriptors)
+    try {
+      const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+      const canOverride = !desc || desc.writable || desc.configurable;
+      if (canOverride && typeof window.fetch === 'function') {
+        const origFetch = window.fetch.bind(window);
+        const wrappedFetch = async function (...args) {
+          const start = performance.now();
+          const req = args[0];
+          const init = args[1] || {};
+          const url = typeof req === 'string' ? req : (req && req.url) ? String(req.url) : '';
+          const method = String((init && init.method) || (req && req.method) || 'GET').toUpperCase();
+          try {
+            const res = await origFetch(...args);
+            const durationMs = Math.round(performance.now() - start);
+            let payloadBytes = Number(res.headers && res.headers.get ? res.headers.get('content-length') : 0) || 0;
+            if (!payloadBytes && res.clone && res.status !== 204 && res.type !== 'opaque') {
+              res.clone().text().then((txt) => {
+                const entry = state.network.find((n) => n.url === url && n.method === method && !n.payloadBytes);
+                if (entry && txt) entry.payloadBytes = txt.length;
+              }).catch(() => {});
+            }
+            pushNet({
+              kind: 'fetch',
+              url,
+              method,
+              status: res.status || 0,
+              ok: Boolean(res.ok),
+              durationMs,
+              payloadBytes,
+            });
+            if (res.status >= 400) {
+              pushError({ kind: 'fetch', message: method + ' ' + url + ' → ' + res.status, source: url, status: res.status });
+            }
+            return res;
+          } catch (err) {
+            const durationMs = Math.round(performance.now() - start);
+            const msg = String((err && err.message) || err || 'Network error');
+            pushNet({
+              kind: 'fetch',
+              url,
+              method,
+              status: 0,
+              ok: false,
+              durationMs,
+              payloadBytes: 0,
+              error: msg,
+            });
+            pushError({ kind: 'fetch', message: method + ' ' + url + ' → ' + msg, source: url, status: 0 });
+            throw err;
+          }
+        };
+        if (desc && !desc.writable && desc.configurable) {
+          Object.defineProperty(window, 'fetch', {
+            value: wrappedFetch,
+            configurable: true,
+            writable: true,
+            enumerable: Boolean(desc.enumerable),
+          });
+        } else {
+          window.fetch = wrappedFetch;
+        }
+      }
+    } catch {}
+
+    // Wrap XMLHttpRequest
+    if (typeof window.XMLHttpRequest === 'function') {
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        this.__rnMeta = { method: String(method || 'GET').toUpperCase(), url: String(url || ''), start: 0 };
+        return origOpen.call(this, method, url, ...rest);
+      };
+      XMLHttpRequest.prototype.send = function (...args) {
+        const meta = this.__rnMeta;
+        if (meta) {
+          meta.start = performance.now();
+          this.addEventListener('loadend', () => {
+            const durationMs = Math.round(performance.now() - meta.start);
+            const status = this.status || 0;
+            let payloadBytes = 0;
+            try {
+              const cl = this.getResponseHeader('content-length');
+              payloadBytes = cl ? Number(cl) || 0 : (typeof this.responseText === 'string' ? this.responseText.length : 0);
+            } catch {}
+            pushNet({
+              kind: 'xhr',
+              url: meta.url,
+              method: meta.method,
+              status,
+              ok: status >= 200 && status < 400,
+              durationMs,
+              payloadBytes,
+            });
+            if (status === 0 || status >= 400) {
+              pushError({
+                kind: 'xhr',
+                message: meta.method + ' ' + meta.url + ' → ' + (status || 'Network error'),
+                source: meta.url,
+                status,
+              });
+            }
+          });
+        }
+        return origSend.apply(this, args);
+      };
+    }
+  })();`;
+}
+
+function getOverflowCheckScript() {
+  return `(() => {
+    const innerWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+    const scrollWidth = document.documentElement ? document.documentElement.scrollWidth : innerWidth;
+    const selOf = (el) => {
+      if (!el || !el.tagName) return 'el';
+      let s = el.tagName.toLowerCase();
+      if (el.id) s += '#' + el.id;
+      else if (el.className && typeof el.className === 'string') {
+        const cls = el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2);
+        if (cls.length) s += '.' + cls.join('.');
+      }
+      return s;
+    };
+    const overflow = [];
+    const seen = new Set();
+    const all = document.querySelectorAll('body *');
+    for (const el of all) {
+      if (overflow.length >= 40) break;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'meta' || tag === 'link') continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      if (rect.right > innerWidth + 2) {
+        const selector = selOf(el);
+        const key = selector + ':' + Math.round(rect.right);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const overflowPx = Math.round(rect.right - innerWidth);
+        overflow.push({
+          selector,
+          label: (el.innerText || el.getAttribute('aria-label') || selector).trim().slice(0, 48),
+          detail: 'right ' + Math.round(rect.right) + 'px > viewport ' + innerWidth + 'px (+' + overflowPx + 'px)',
+          rightPx: Math.round(rect.right),
+          overflowPx,
+          viewportWidth: innerWidth,
+        });
+      }
+    }
+    return { innerWidth, scrollWidth, overflow };
+  })();`;
+}
+
+function getAuditScript() {
+  return `(() => {
+    const state = window.__rustnetAuditState || { errors: [], network: [] };
+    const innerWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+    const scrollWidth = document.documentElement ? document.documentElement.scrollWidth : innerWidth;
+
+    const selOf = (el) => {
+      if (!el || !el.tagName) return 'el';
+      let s = el.tagName.toLowerCase();
+      if (el.id) s += '#' + el.id;
+      else if (el.className && typeof el.className === 'string') {
+        const cls = el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 2);
+        if (cls.length) s += '.' + cls.join('.');
+      }
+      return s;
+    };
+
+    const isVisible = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const parseRgba = (str) => {
+      const m = String(str || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/i);
+      if (!m) return null;
+      return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    };
+
+    const lum = ({ r, g, b }) => {
+      const f = (c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+
+    const contrastRatio = (c1, c2) => {
+      const l1 = lum(c1);
+      const l2 = lum(c2);
+      const hi = Math.max(l1, l2);
+      const lo = Math.min(l1, l2);
+      return Number(((hi + 0.05) / (lo + 0.05)).toFixed(2));
+    };
+
+    const getEffectiveBg = (el) => {
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        const c = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (c && c.a > 0.15) return c;
+        cur = cur.parentElement;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    };
+
+    const byteLen = (s) => {
+      try { return new Blob([String(s || '')]).size; } catch { return String(s || '').length; }
+    };
+
+    // 1. Broken / incomplete elements
+    const buttons = [];
+    for (const btn of document.querySelectorAll('button')) {
+      if (buttons.length >= 40) break;
+      if (btn.disabled) continue;
+      const type = (btn.getAttribute('type') || 'submit').toLowerCase();
+      const form = btn.closest('form');
+      const hasInline = Boolean(btn.getAttribute('onclick') || btn.onclick);
+      const hasFormHandler = Boolean(form && (form.getAttribute('action') || form.getAttribute('onsubmit') || form.onsubmit));
+      const hasReactHandler = Object.keys(btn).some((k) => k.startsWith('__reactProps') && typeof btn[k]?.onClick === 'function');
+      if (!hasInline && !hasReactHandler && !(type === 'submit' && hasFormHandler)) {
+        buttons.push({
+          selector: selOf(btn),
+          label: (btn.innerText || btn.getAttribute('aria-label') || 'button').trim().slice(0, 48),
+          detail: 'No onclick handler or active form action detected',
+        });
+      }
+    }
+
+    const links = [];
+    for (const a of document.querySelectorAll('a')) {
+      if (links.length >= 40) break;
+      const href = a.getAttribute('href');
+      if (href === '' || href === '#' || href === 'javascript:void(0)' || href === 'javascript:;') {
+        links.push({
+          selector: selOf(a),
+          label: (a.innerText || a.getAttribute('aria-label') || 'a').trim().slice(0, 48),
+          detail: 'href="' + (href ?? '') + '"',
+        });
+      }
+    }
+
+    const images = [];
+    for (const img of document.querySelectorAll('img')) {
+      if (images.length >= 40) break;
+      if (img.complete && img.naturalWidth === 0) {
+        images.push({
+          selector: selOf(img),
+          label: (img.alt || img.getAttribute('src') || 'img').slice(0, 48),
+          detail: 'complete=true, naturalWidth=0 (' + (img.getAttribute('src') || 'no src').slice(0, 70) + ')',
+        });
+      }
+    }
+
+    const forms = [];
+    for (const f of document.querySelectorAll('form')) {
+      if (forms.length >= 30) break;
+      const hasAction = Boolean((f.getAttribute('action') || '').trim());
+      const hasSubmit = Boolean(f.getAttribute('onsubmit') || f.onsubmit);
+      const hasReactSubmit = Object.keys(f).some((k) => k.startsWith('__reactProps') && typeof f[k]?.onSubmit === 'function');
+      if (!hasAction && !hasSubmit && !hasReactSubmit) {
+        forms.push({
+          selector: selOf(f),
+          label: f.id || f.getAttribute('name') || 'form',
+          detail: 'Missing action attribute and onsubmit handler',
+        });
+      }
+    }
+
+    // 2. Modals & hidden controls
+    const modals = [];
+    for (const m of document.querySelectorAll('[role="dialog"], [aria-modal="true"], .modal')) {
+      if (modals.length >= 25) break;
+      const closeBtn = m.querySelector('[data-dismiss], .close, [aria-label*="close" i], [aria-label*="cerrar" i], [title*="close" i], [title*="cerrar" i]');
+      const id = m.id;
+      const hasTrigger = id
+        ? Boolean(document.querySelector('[aria-controls="' + id + '"], [data-target="#' + id + '"], [data-bs-target="#' + id + '"], a[href="#' + id + '"]'))
+        : false;
+      if (!closeBtn || (!isVisible(m) && !hasTrigger)) {
+        const missing = [];
+        if (!closeBtn) missing.push('missing close button');
+        if (!isVisible(m) && !hasTrigger) missing.push('no visible trigger associated');
+        modals.push({
+          selector: selOf(m),
+          label: (m.getAttribute('aria-label') || m.id || 'dialog').slice(0, 48),
+          detail: missing.join(' · '),
+        });
+      }
+    }
+
+    // 4. Accessibility & layout
+    const unlabeledInputs = [];
+    for (const inp of document.querySelectorAll('input, select, textarea')) {
+      if (unlabeledInputs.length >= 40) break;
+      const t = (inp.getAttribute('type') || '').toLowerCase();
+      if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset') continue;
+      const id = inp.id;
+      const hasForLabel = id ? Boolean(document.querySelector('label[for="' + id + '"]')) : false;
+      const hasParentLabel = Boolean(inp.closest('label'));
+      const hasAria = Boolean((inp.getAttribute('aria-label') || '').trim() || (inp.getAttribute('aria-labelledby') || '').trim());
+      const hasPh = Boolean((inp.getAttribute('placeholder') || '').trim());
+      if (!hasForLabel && !hasParentLabel && !hasAria && !hasPh) {
+        unlabeledInputs.push({
+          selector: selOf(inp),
+          label: inp.getAttribute('name') || inp.id || inp.tagName.toLowerCase(),
+          detail: 'Missing <label for>, aria-label, and placeholder',
+        });
+      }
+    }
+
+    const overflow = [];
+    const ovSeen = new Set();
+    for (const el of document.querySelectorAll('body *')) {
+      if (overflow.length >= 40) break;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style' || tag === 'noscript') continue;
+      if (!isVisible(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.right > innerWidth + 2) {
+        const selector = selOf(el);
+        const key = selector + ':' + Math.round(rect.right);
+        if (ovSeen.has(key)) continue;
+        ovSeen.add(key);
+        const overflowPx = Math.round(rect.right - innerWidth);
+        overflow.push({
+          selector,
+          label: (el.innerText || el.getAttribute('aria-label') || selector).trim().slice(0, 48),
+          detail: 'right ' + Math.round(rect.right) + 'px > ' + innerWidth + 'px (+' + overflowPx + 'px)',
+          rightPx: Math.round(rect.right),
+          overflowPx,
+          viewportWidth: innerWidth,
+        });
+      }
+    }
+
+    const smallText = [];
+    const lowContrast = [];
+    for (const el of document.querySelectorAll('p, span, a, button, label, li, td, th, h1, h2, h3, h4, h5, h6')) {
+      if (smallText.length >= 30 && lowContrast.length >= 30) break;
+      if (!isVisible(el)) continue;
+      const directText = Array.from(el.childNodes)
+        .filter((n) => n.nodeType === 3)
+        .map((n) => (n.textContent || '').trim())
+        .join(' ')
+        .trim();
+      if (directText.length < 2) continue;
+      const cs = getComputedStyle(el);
+      const fs = parseFloat(cs.fontSize) || 14;
+      if (fs < 11 && smallText.length < 30) {
+        smallText.push({
+          selector: selOf(el),
+          label: directText.slice(0, 40),
+          detail: 'font-size: ' + fs.toFixed(1) + 'px (< 11px)',
+        });
+      }
+      if (lowContrast.length < 30) {
+        const fg = parseRgba(cs.color);
+        const bg = getEffectiveBg(el);
+        if (fg && bg && fg.a > 0.2) {
+          const ratio = contrastRatio(fg, bg);
+          const isLarge = fs >= 18 || (fs >= 14 && Number(cs.fontWeight) >= 700);
+          const required = isLarge ? 3.0 : 4.5;
+          if (ratio < required) {
+            lowContrast.push({
+              selector: selOf(el),
+              label: directText.slice(0, 40),
+              detail: ratio + ':1 (min ' + required + ':1)',
+              ratio,
+              required,
+              fg: cs.color,
+              bg: 'rgb(' + bg.r + ', ' + bg.g + ', ' + bg.b + ')',
+            });
+          }
+        }
+      }
+    }
+
+    // 6. Performance / Web Vitals
+    let domContentLoadedMs = 0;
+    let loadMs = 0;
+    try {
+      const nav = performance.getEntriesByType('navigation')[0];
+      if (nav) {
+        domContentLoadedMs = Math.round(nav.domContentLoadedEventEnd || nav.domInteractive || 0);
+        loadMs = Math.round(nav.loadEventEnd || nav.duration || 0);
+      } else if (performance.timing) {
+        const base = performance.timing.navigationStart || 0;
+        domContentLoadedMs = Math.max(0, Math.round((performance.timing.domContentLoadedEventEnd || 0) - base));
+        loadMs = Math.max(0, Math.round((performance.timing.loadEventEnd || 0) - base));
+      }
+    } catch {}
+
+    const domNodes = document.querySelectorAll('*').length;
+    const blockingHeadScripts = [];
+    for (const s of document.querySelectorAll('head script[src]')) {
+      if (!s.async && !s.defer && s.type !== 'module') {
+        blockingHeadScripts.push({
+          selector: 'head > script',
+          label: (s.getAttribute('src') || '').slice(0, 60),
+          detail: 'Render-blocking script in <head> (missing async/defer)',
+        });
+      }
+    }
+
+    const heavyResources = [];
+    try {
+      const resEntries = performance.getEntriesByType('resource') || [];
+      for (const r of resEntries) {
+        const sizeBytes = r.transferSize || r.encodedBodySize || r.decodedBodySize || 0;
+        if (sizeBytes > 500 * 1024) {
+          heavyResources.push({
+            name: String(r.name || '').slice(0, 90),
+            initiatorType: String(r.initiatorType || 'other'),
+            sizeBytes,
+            durationMs: Math.round(r.duration || 0),
+          });
+        }
+      }
+      heavyResources.sort((a, b) => b.sizeBytes - a.sizeBytes);
+    } catch {}
+
+    // 7. Storage Inspector
+    const readStorage = (store) => {
+      const items = [];
+      let totalBytes = 0;
+      try {
+        for (let i = 0; i < store.length; i++) {
+          const key = store.key(i) || '';
+          const val = store.getItem(key) || '';
+          const sizeBytes = byteLen(key) + byteLen(val);
+          totalBytes += sizeBytes;
+          if (items.length < 50) {
+            items.push({ key, sizeBytes, preview: val.slice(0, 80) });
+          }
+        }
+      } catch {}
+      items.sort((a, b) => b.sizeBytes - a.sizeBytes);
+      return { count: items.length, totalBytes, items };
+    };
+
+    const cookieItems = [];
+    let cookieBytes = 0;
+    try {
+      const raw = document.cookie || '';
+      if (raw.trim()) {
+        for (const part of raw.split(';')) {
+          const idx = part.indexOf('=');
+          const key = (idx >= 0 ? part.slice(0, idx) : part).trim();
+          const val = (idx >= 0 ? part.slice(idx + 1) : '').trim();
+          const sizeBytes = byteLen(key) + byteLen(val);
+          cookieBytes += sizeBytes;
+          cookieItems.push({ key, sizeBytes, preview: val.slice(0, 80) });
+        }
+      }
+    } catch {}
+
+    // 9. SEO & Metadata
+    const title = (document.title || '').trim();
+    const titleLength = title.length;
+    const titleOk = titleLength >= 10 && titleLength <= 65;
+    const metaDescEl = document.querySelector('meta[name="description"]');
+    const metaDescription = metaDescEl ? (metaDescEl.getAttribute('content') || '').trim() : '';
+    const h1Els = Array.from(document.querySelectorAll('h1'));
+    const h1Texts = h1Els.map((h) => (h.innerText || '').trim().slice(0, 60)).filter(Boolean);
+    const imagesWithoutAlt = [];
+    for (const img of document.querySelectorAll('img')) {
+      if (imagesWithoutAlt.length >= 40) break;
+      const alt = img.getAttribute('alt');
+      if (alt === null || alt.trim() === '') {
+        imagesWithoutAlt.push({
+          selector: selOf(img),
+          label: (img.getAttribute('src') || 'img').slice(0, 60),
+          detail: alt === null ? 'Missing alt attribute' : 'Empty alt=""',
+        });
+      }
+    }
+    const getOg = (prop) => {
+      const el = document.querySelector('meta[property="' + prop + '"]');
+      return el ? (el.getAttribute('content') || '').trim() : '';
+    };
+
+    // 10. WIP / Placeholder text detector
+    const wipRe = /\\b(TODO|FIXME|WIP|undefined|NaN)\\b|Lorem ipsum|\\[object Object\\]/g;
+    const wipText = [];
+    try {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          const tag = parent.tagName.toLowerCase();
+          if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'textarea') return NodeFilter.FILTER_REJECT;
+          if (!isVisible(parent)) return NodeFilter.FILTER_REJECT;
+          return (node.textContent || '').trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        },
+      });
+      let n;
+      while ((n = walker.nextNode()) && wipText.length < 40) {
+        const text = (n.textContent || '').trim();
+        wipRe.lastIndex = 0;
+        const m = wipRe.exec(text);
+        if (m) {
+          wipText.push({
+            token: m[0],
+            snippet: text.slice(0, 80),
+            selector: selOf(n.parentElement),
+          });
+        }
+      }
+    } catch {}
+
+    // Score calculation (0 - 100)
+    const penalties =
+      Math.min(20, buttons.length * 2 + links.length * 2 + images.length * 6 + forms.length * 3) +
+      Math.min(10, modals.length * 4) +
+      Math.min(20, state.errors.length * 4) +
+      Math.min(18, unlabeledInputs.length * 3 + overflow.length * 4 + smallText.length + lowContrast.length) +
+      Math.min(10, blockingHeadScripts.length * 3 + heavyResources.length * 3) +
+      Math.min(12, (!titleOk ? 4 : 0) + (!metaDescription ? 3 : 0) + (h1Els.length !== 1 ? 3 : 0) + (imagesWithoutAlt.length > 0 ? 2 : 0)) +
+      Math.min(10, wipText.length * 2);
+    const score = Math.max(0, Math.min(100, Math.round(100 - penalties)));
+
+    return {
+      url: location.href,
+      title,
+      timestamp: new Date().toLocaleTimeString(),
+      innerWidth,
+      scrollWidth,
+      score,
+      broken: { buttons, links, images, forms },
+      modals,
+      runtimeErrors: state.errors.slice(0, 60),
+      accessibility: { unlabeledInputs, overflow, smallText, lowContrast },
+      network: state.network.slice(0, 80),
+      performance: { domContentLoadedMs, loadMs, domNodes, blockingHeadScripts, heavyResources },
+      storage: {
+        localStorage: readStorage(window.localStorage),
+        sessionStorage: readStorage(window.sessionStorage),
+        cookies: { count: cookieItems.length, totalBytes: cookieBytes, items: cookieItems },
+      },
+      seo: {
+        title,
+        titleLength,
+        titleOk,
+        metaDescription,
+        hasMetaDescription: Boolean(metaDescription),
+        h1Count: h1Els.length,
+        h1Texts,
+        imagesWithoutAlt,
+        openGraph: {
+          title: getOg('og:title'),
+          description: getOg('og:description'),
+          image: getOg('og:image'),
+        },
+      },
+      wipText,
+    };
+  })();`;
+}
+
+module.exports = {
+  getCollectorBootstrapScript,
+  getOverflowCheckScript,
+  getAuditScript,
+};

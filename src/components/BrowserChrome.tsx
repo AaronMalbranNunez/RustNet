@@ -30,6 +30,10 @@ export const BrowserChrome: React.FC = () => {
     currentBlockedCount,
     isDesktop,
     showToast,
+    viewportPreset,
+    setViewportPreset,
+    runSiteAudit,
+    auditRunning,
   } = useBrowser();
 
   const [omniboxValue, setOmniboxValue] = useState(activeTab.url);
@@ -281,6 +285,46 @@ export const BrowserChrome: React.FC = () => {
             }`}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_stories</span>
+          </button>
+
+          {/* Responsive Viewport Presets */}
+          <div className="hidden xl:inline-flex items-center rounded-md border border-light-outline-variant/50 dark:border-dark-outline-variant/70 bg-light-surface-container-low dark:bg-dark-surface-container-low p-0.5">
+            {([375, 768, 1280] as const).map((w) => {
+              const active = viewportPreset === w;
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setViewportPreset(active ? 'auto' : w)}
+                  title={`${t('vpSimulate')} ${w}px`}
+                  aria-pressed={active}
+                  className={`h-7 px-1.5 rounded text-[10px] font-mono font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary'
+                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                  }`}
+                >
+                  {w}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Site Analyzer Button */}
+          <button
+            type="button"
+            onClick={() => runSiteAudit()}
+            disabled={auditRunning}
+            aria-label={t('auditAnalyzeBtn')}
+            title={t('auditAnalyzeBtn')}
+            className={`hidden sm:inline-flex h-8 px-2.5 rounded-md items-center gap-1 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab.route === 'audit'
+                ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">troubleshoot</span>
+            <span className="hidden lg:inline">{auditRunning ? '…' : t('auditAnalyzeBtn')}</span>
           </button>
 
           {/* Power Tools */}

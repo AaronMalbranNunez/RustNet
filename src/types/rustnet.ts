@@ -9,6 +9,7 @@ export type RouteId =
   | 'videos'
   | 'reader'
   | 'tools'
+  | 'audit'
   | 'settings-privacy'
   | 'settings-account'
   | 'settings-extensions'

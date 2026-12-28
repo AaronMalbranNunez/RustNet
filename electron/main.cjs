@@ -2,176 +2,70 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('elect
 const path = require('path');
 const net = require('net');
 
+const {
+  GLOBAL_AD_CSS,
+  YOUTUBE_AD_CSS,
+  isYouTubeHost,
+  shouldBlockRequest,
+  shouldBlockPopup,
+} = require('./adblock-engine.cjs');
+const { getAuditScript, getOverflowCheckScript } = require('./audit-engine.cjs');
+
 const CHROME_HEIGHT = 84; // Matches BrowserChrome height (38px tab strip + 46px toolbar)
 
-const TRACKER_PATTERNS = [
-  '*://*.doubleclick.net/*',
-  '*://*.googlesyndication.com/*',
-  '*://*.googleadservices.com/*',
-  '*://*.adservice.google.com/*',
-  '*://*.static.doubleclick.net/*',
-  '*://*.google-analytics.com/*',
-  '*://*.googletagmanager.com/*',
-  '*://*.scorecardresearch.com/*',
-  '*://*.rubiconproject.com/*',
-  '*://*.adnxs.com/*',
-  '*://*.pubmatic.com/*',
-  '*://*.taboola.com/*',
-  '*://*.outbrain.com/*',
-  '*://*.criteo.com/*',
-  '*://*.amazon-adsystem.com/*',
-  '*://*.facebook.net/*',
-  '*://*.hotjar.com/*',
-  '*://*.mixpanel.com/*',
-  '*://*.segment.io/*',
-  '*://*.sentry.io/*',
-  '*://*.youtube.com/api/stats/ads*',
-  '*://*.youtube.com/api/stats/atr*',
-  '*://*.youtube.com/pagead/*',
-  '*://*.youtube.com/ptracking*',
-  '*://*.youtube.com/get_midroll_info*',
-  '*://*.youtube-nocookie.com/api/stats/ads*',
-  '*://*.youtube-nocookie.com/pagead/*',
-  '*://*.googlevideo.com/ptracking*',
-];
-
-const YOUTUBE_AD_CSS = `
-  ytd-ad-slot-renderer,
-  ytd-in-feed-ad-layout-renderer,
-  ytd-banner-promo-renderer,
-  ytd-statement-banner-renderer,
-  ytd-promoted-sparkles-web-renderer,
-  ytd-promoted-video-renderer,
-  ytd-display-ad-renderer,
-  ytd-companion-slot-renderer,
-  ytd-action-companion-ad-renderer,
-  ytd-merch-shelf-renderer,
-  ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
-  #masthead-ad,
-  #player-ads,
-  .ytp-ad-overlay-container,
-  .ytp-ad-image-overlay,
-  .ytp-ad-text-overlay,
-  .ytp-ad-player-overlay-instream-info,
-  .ytd-player-legacy-desktop-watch-ads-renderer,
-  tp-yt-paper-dialog:has(ytd-enforcement-message-view-model) {
-    display: none !important;
-  }
-`;
-
-function isYouTubeHost(rawUrl) {
-  try {
-    const h = new URL(rawUrl).hostname.toLowerCase();
-    return h === 'youtube.com' || h.endsWith('.youtube.com') || h.endsWith('.youtube-nocookie.com');
-  } catch {
-    return false;
-  }
-}
-
-async function applyYouTubeAdShield(entry) {
+async function applyTabAdShield(entry) {
   const wc = entry?.view?.webContents;
   if (!wc || wc.isDestroyed()) return;
-  const currentUrl = wc.getURL();
-  if (!isYouTubeHost(currentUrl)) return;
 
-  if (!entry.shieldsEnabled) {
+  const enabled = Boolean(entry.shieldsEnabled);
+  wc.send('rustnet:shields-state', enabled);
+
+  const currentUrl = wc.getURL() || entry.url || '';
+  const isHttp = currentUrl.startsWith('http://') || currentUrl.startsWith('https://');
+
+  if (!enabled) {
+    if (entry.globalCssKey) {
+      await wc.removeInsertedCSS(entry.globalCssKey).catch(() => {});
+      entry.globalCssKey = null;
+    }
     if (entry.ytCssKey) {
       await wc.removeInsertedCSS(entry.ytCssKey).catch(() => {});
       entry.ytCssKey = null;
     }
-    await wc.executeJavaScript('window.__rustnetShieldsEnabled = false;', true).catch(() => {});
     return;
   }
 
-  if (!entry.ytCssKey) {
-    entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS).catch(() => null);
-  }
+  if (!isHttp) return;
 
-  const script = `(() => {
-    window.__rustnetShieldsEnabled = true;
-    if (window.__rustnetYtShieldInstalled) return;
-    window.__rustnetYtShieldInstalled = true;
-
-    let savedMuted = null;
-    let savedRate = null;
-    const skipSelectors = [
-      '.ytp-skip-ad-button',
-      '.ytp-ad-skip-button',
-      '.ytp-ad-skip-button-modern',
-      '.ytp-ad-skip-button-slot button',
-      '.ytp-ad-overlay-close-button',
-      'button[id^="skip-button"]',
-    ];
-
-    const handleAds = () => {
-      if (!window.__rustnetShieldsEnabled) return;
-      const player = document.querySelector('#movie_player');
-      const video = document.querySelector('#movie_player video') || document.querySelector('video');
-      const isAd = Boolean(
-        player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))
-      );
-
-      for (const sel of skipSelectors) {
-        const btn = document.querySelector(sel);
-        if (btn && typeof btn.click === 'function') {
-          try { btn.click(); } catch {}
-        }
+  if (!entry.globalCssKey && !entry.insertingCss) {
+    entry.insertingCss = true;
+    try {
+      entry.globalCssKey = await wc.insertCSS(GLOBAL_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+      if (isYouTubeHost(currentUrl) && !entry.ytCssKey) {
+        entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
       }
-
-      if (isAd && video) {
-        if (savedMuted === null) savedMuted = video.muted;
-        if (savedRate === null) savedRate = video.playbackRate || 1;
-        try {
-          video.muted = true;
-          video.playbackRate = 16;
-          if (Number.isFinite(video.duration) && video.duration > 0.2) {
-            video.currentTime = Math.max(video.currentTime, video.duration - 0.1);
-          }
-        } catch {}
-      } else if (!isAd && video && (savedMuted !== null || savedRate !== null)) {
-        try {
-          if (savedMuted !== null) video.muted = savedMuted;
-          if (savedRate !== null) video.playbackRate = savedRate;
-        } catch {}
-        savedMuted = null;
-        savedRate = null;
-      }
-
-      // Close anti-adblock/promo backdrop dialogs if they block playback
-      const enforcement = document.querySelector('ytd-enforcement-message-view-model');
-      if (enforcement) {
-        const dialog = enforcement.closest('tp-yt-paper-dialog');
-        if (dialog) dialog.remove();
-        document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach((b) => b.remove());
-        if (video && video.paused) {
-          video.play().catch(() => {});
-        }
-      }
-    };
-
-    const observer = new MutationObserver(handleAds);
-    if (document.documentElement) {
-      observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['class'],
-      });
+    } finally {
+      entry.insertingCss = false;
     }
-    window.__rustnetYtTimer = window.setInterval(handleAds, 250);
-    handleAds();
-  })();`;
-
-  await wc.executeJavaScript(script, true).catch(() => {});
+  } else if (isYouTubeHost(currentUrl) && !entry.ytCssKey && !entry.insertingCss) {
+    entry.insertingCss = true;
+    try {
+      entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+    } finally {
+      entry.insertingCss = false;
+    }
+  }
 }
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, blocked: number, shieldsEnabled: boolean, url: string, readerActive: boolean }>} */
+/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, blocked: number, shieldsEnabled: boolean, url: string, readerActive: boolean, globalCssKey: string | null, ytCssKey: string | null, insertingCss: boolean }>} */
 const tabViews = new Map();
 let activeTabId = null;
 let overlayOpen = false;
 let currentViewVisible = false;
+/** @type {number | null} */
+let viewportWidth = null;
 const wiredSessions = new WeakSet();
 let activeProxyConfig = { enabled: false, protocol: 'socks5', host: '127.0.0.1', port: 1080 };
 
@@ -240,8 +134,13 @@ function wireSessionShields(targetSession, isPrivate) {
   if (wiredSessions.has(targetSession)) return;
   wiredSessions.add(targetSession);
 
-  // Strip invasive headers and block known tracker/ad endpoints
-  targetSession.webRequest.onBeforeRequest({ urls: TRACKER_PATTERNS }, (details, callback) => {
+  // Block ads, trackers, analytics, and popunder networks across all sites
+  targetSession.webRequest.onBeforeRequest((details, callback) => {
+    if (!shouldBlockRequest(details)) {
+      callback({ cancel: false });
+      return;
+    }
+
     // Match the request back to its owning tab by webContentsId
     let ownerId = null;
     let ownerEntry = null;
@@ -323,10 +222,12 @@ function wireSessionShields(targetSession, isPrivate) {
 function layoutActiveView() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const [winWidth, winHeight] = mainWindow.getContentSize();
+  const targetWidth = viewportWidth ? Math.min(viewportWidth, Math.max(320, winWidth)) : Math.max(0, winWidth);
+  const offsetX = viewportWidth ? Math.max(0, Math.floor((winWidth - targetWidth) / 2)) : 0;
   const bounds = {
-    x: 0,
+    x: offsetX,
     y: CHROME_HEIGHT,
-    width: Math.max(0, winWidth),
+    width: targetWidth,
     height: Math.max(0, winHeight - CHROME_HEIGHT),
   };
 
@@ -359,6 +260,7 @@ function getOrCreateTabView(tabId, isPrivate) {
   const view = new WebContentsView({
     webPreferences: {
       session: targetSession,
+      preload: path.join(__dirname, 'content-shield.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -377,7 +279,9 @@ function getOrCreateTabView(tabId, isPrivate) {
     shieldsEnabled: true,
     url: '',
     readerActive: false,
+    globalCssKey: null,
     ytCssKey: null,
+    insertingCss: false,
   };
 
   tabViews.set(tabId, entry);
@@ -404,34 +308,48 @@ function getOrCreateTabView(tabId, isPrivate) {
   wc.on('did-start-loading', () => {
     sendToRenderer('rustnet:tab-updated', { tabId, loading: true });
   });
+  wc.on('did-commit-navigation', (_event, url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) {
+      entry.url = url;
+      entry.globalCssKey = null;
+      entry.ytCssKey = null;
+      entry.insertingCss = false;
+      applyTabAdShield(entry);
+    }
+  });
   wc.on('did-stop-loading', () => {
     emitNavState();
-    applyYouTubeAdShield(entry);
+    applyTabAdShield(entry);
   });
   wc.on('dom-ready', () => {
-    applyYouTubeAdShield(entry);
+    applyTabAdShield(entry);
   });
   wc.on('did-navigate', (_event, url) => {
     entry.url = url;
     entry.blocked = 0;
     entry.readerActive = false;
-    entry.ytCssKey = null;
     emitNavState();
   });
   wc.on('did-navigate-in-page', () => {
     emitNavState();
-    applyYouTubeAdShield(entry);
+    applyTabAdShield(entry);
   });
   wc.on('page-title-updated', (_event, title) => {
     sendToRenderer('rustnet:tab-updated', { tabId, title });
   });
 
-  // Redirect target="_blank" links into a new RustNet tab instead of spawning raw windows
+  // Block ad/popunder popups and redirect legitimate target="_blank" links into a new RustNet tab
   wc.setWindowOpenHandler(({ url }) => {
     const safe = safeHttpUrl(url);
-    if (safe) {
-      sendToRenderer('rustnet:open-url-in-new-tab', { url: safe, isPrivate });
+    if (!safe) {
+      return { action: 'deny' };
     }
+    if (entry.shieldsEnabled && shouldBlockPopup(safe)) {
+      entry.blocked += 1;
+      sendToRenderer('rustnet:blocked-count', { tabId, count: entry.blocked });
+      return { action: 'deny' };
+    }
+    sendToRenderer('rustnet:open-url-in-new-tab', { url: safe, isPrivate });
     return { action: 'deny' };
   });
 
@@ -604,7 +522,41 @@ ipcMain.on('rustnet:set-shields', (_event, { tabId, enabled }) => {
   const entry = tabViews.get(tabId);
   if (entry) {
     entry.shieldsEnabled = Boolean(enabled);
-    applyYouTubeAdShield(entry);
+    applyTabAdShield(entry);
+  }
+});
+
+// Site Audit & Responsive Viewport Simulator IPC handlers
+ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'Tab view unavailable' };
+  }
+  try {
+    const report = await entry.view.webContents.executeJavaScript(getAuditScript(), true);
+    return { ok: true, report };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:set-viewport', async (_event, { tabId, width }) => {
+  const allowed = [375, 768, 1280];
+  viewportWidth = allowed.includes(Number(width)) ? Number(width) : null;
+  layoutActiveView();
+
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) {
+    return { ok: true, width: viewportWidth ?? 'auto', innerWidth: 0, scrollWidth: 0, overflow: [] };
+  }
+
+  // Wait briefly for Chromium layout reflow after setBounds
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  try {
+    const ov = await entry.view.webContents.executeJavaScript(getOverflowCheckScript(), true);
+    return { ok: true, width: viewportWidth ?? 'auto', ...ov };
+  } catch {
+    return { ok: false, width: viewportWidth ?? 'auto', innerWidth: 0, scrollWidth: 0, overflow: [] };
   }
 });
 
