@@ -8,7 +8,7 @@ interface QaEntry {
 }
 
 export const ReaderModeView: React.FC = () => {
-  const { activeTab, navigate, saveToReadingList, showToast } = useBrowser();
+  const { activeTab, navigate, saveToReadingList, showToast, t } = useBrowser();
   const article = READER_ARTICLES[activeTab.articleId || 'memory-safety'] || READER_ARTICLES['memory-safety'];
 
   const [fontScale, setFontScale] = useState(1); // 0.9 to 1.35
@@ -53,7 +53,7 @@ export const ReaderModeView: React.FC = () => {
             <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">
               verified_user
             </span>
-            {article.adsStripped} ads &amp; trackers stripped
+            {article.adsStripped} {t('adsStrippedLabel')}
           </span>
           <span className="font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
             {article.domain} · {article.readTime}
@@ -97,15 +97,15 @@ export const ReaderModeView: React.FC = () => {
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               bookmark_add
             </span>
-            Save to Reading List
+            {t('saveToReadingList')}
           </button>
 
           <button
             type="button"
-            onClick={() => showToast(`Copied citation for "${article.title}"`)}
+            onClick={() => showToast(`${t('copy')}: "${article.title}"`)}
             className="h-8 px-3 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue cursor-pointer"
           >
-            Copy
+            {t('copy')}
           </button>
         </div>
       </div>
@@ -116,7 +116,7 @@ export const ReaderModeView: React.FC = () => {
         <article className="lg:col-span-8 p-6 sm:p-10 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/75 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-6">
           <header className="space-y-3">
             <div className="text-[12px] font-semibold uppercase tracking-wider text-light-primary dark:text-electric-blue">
-              Reader Mode · Clean Typography
+              {t('readerCleanTypo')}
             </div>
             <h1 className="text-[28px] sm:text-[34px] leading-[1.2] font-bold font-headline text-light-on-surface dark:text-dark-on-surface tracking-tight">
               {article.title}
@@ -141,7 +141,7 @@ export const ReaderModeView: React.FC = () => {
           {/* Article Switcher */}
           <div className="pt-6 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60">
             <div className="text-[12px] font-semibold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant mb-3">
-              More Saved Articles
+              {t('moreSavedArticles')}
             </div>
             <div className="flex flex-wrap gap-2">
               {articleIds.map((id) => {
@@ -174,7 +174,7 @@ export const ReaderModeView: React.FC = () => {
                 auto_awesome
               </span>
               <h2 className="text-[16px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
-                AI Summary (Local)
+                {t('aiSummaryTitle')}
               </h2>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-brand-purple/15 text-brand-purple text-[11px] font-semibold tabular-nums whitespace-nowrap">
@@ -183,7 +183,7 @@ export const ReaderModeView: React.FC = () => {
           </div>
 
           <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Generated on-device from the extracted article text. No page content leaves your browser.
+            {t('aiSummaryDesc')}
           </p>
 
           <ul className="space-y-2.5">
@@ -198,22 +198,22 @@ export const ReaderModeView: React.FC = () => {
           {/* Quick Prompt Buttons */}
           <div className="pt-3 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60 space-y-2">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Quick Prompts
+              {t('quickPrompts')}
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => answerQuestion('Explain ownership')}
+                onClick={() => answerQuestion(t('askOwnership'))}
                 className="px-3 py-1.5 rounded-full bg-brand-purple/12 hover:bg-brand-purple/22 text-brand-purple text-[12px] font-semibold transition-colors cursor-pointer"
               >
-                Explain ownership
+                {t('askOwnership')}
               </button>
               <button
                 type="button"
-                onClick={() => answerQuestion('Compare vs C++')}
+                onClick={() => answerQuestion(t('askCpp'))}
                 className="px-3 py-1.5 rounded-full bg-light-primary/12 dark:bg-electric-blue/15 hover:bg-light-primary/20 dark:hover:bg-electric-blue/25 text-light-primary dark:text-electric-blue text-[12px] font-semibold transition-colors cursor-pointer"
               >
-                Compare vs C++
+                {t('askCpp')}
               </button>
             </div>
           </div>
@@ -230,15 +230,15 @@ export const ReaderModeView: React.FC = () => {
               type="text"
               value={questionInput}
               onChange={(e) => setQuestionInput(e.target.value)}
-              placeholder="Ask about this article..."
-              aria-label="Ask a question about this article"
+              placeholder={t('askPlaceholder')}
+              aria-label={t('askPlaceholder')}
               className="flex-1 h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-brand-purple min-w-0"
             />
             <button
               type="submit"
               className="h-9 px-3.5 rounded-lg bg-brand-purple text-white text-[12px] font-semibold hover:brightness-110 transition-all shrink-0 cursor-pointer"
             >
-              Ask
+              {t('askBtn')}
             </button>
           </form>
 

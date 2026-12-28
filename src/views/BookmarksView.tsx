@@ -4,7 +4,7 @@ import { useBrowser } from '../context/BrowserContext';
 import { getSafeExternalHref } from '../utils/webSearch';
 
 export const BookmarksView: React.FC = () => {
-  const { bookmarks, addBookmark, deleteBookmark, readingList, removeReadingItem, navigate } = useBrowser();
+  const { bookmarks, addBookmark, deleteBookmark, readingList, removeReadingItem, navigate, t } = useBrowser();
   const [activeSubTab, setActiveSubTab] = useState<'bookmarks' | 'reading'>('bookmarks');
   const [filter, setFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -49,8 +49,8 @@ export const BookmarksView: React.FC = () => {
   return (
     <SettingsLayout
       activeRoute="settings-bookmarks"
-      title="Bookmarks & Reading List"
-      subtitle="Locally encrypted saved sites and offline articles for Reader Mode."
+      title={t('bookmarksTitle')}
+      subtitle={t('bookmarksSubtitle')}
       headerRight={
         <button
           type="button"
@@ -58,7 +58,7 @@ export const BookmarksView: React.FC = () => {
           className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-110 transition-all cursor-pointer"
         >
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
-          Add Bookmark
+          {t('addBookmark')}
         </button>
       }
     >
@@ -74,7 +74,7 @@ export const BookmarksView: React.FC = () => {
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
-            Bookmarks ({bookmarks.length})
+            {t('bookmarksTab')} ({bookmarks.length})
           </button>
           <button
             type="button"
@@ -85,7 +85,7 @@ export const BookmarksView: React.FC = () => {
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
-            Reading List ({readingList.length})
+            {t('readingListTab')} ({readingList.length})
           </button>
         </div>
 
@@ -93,8 +93,8 @@ export const BookmarksView: React.FC = () => {
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter saved items..."
-          aria-label="Filter bookmarks or reading list"
+          placeholder={t('filterSaved')}
+          aria-label={t('filterSaved')}
           className="h-9 px-3.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface sm:w-64 focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
         />
       </div>
@@ -104,7 +104,7 @@ export const BookmarksView: React.FC = () => {
         <div className="rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 overflow-hidden">
           {filteredBookmarks.length === 0 ? (
             <div className="p-8 text-center text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              No bookmarks match your filter.
+              {t('noBookmarks')}
             </div>
           ) : (
             filteredBookmarks.map((bm) => (
@@ -140,8 +140,8 @@ export const BookmarksView: React.FC = () => {
                       href={getSafeExternalHref(bm.url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      title={`Open ${bm.title} in new tab`}
-                      aria-label={`Open ${bm.title}`}
+                      title={t('openInNewTab')}
+                      aria-label={`${t('openSite')} ${bm.title}`}
                       className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue hover:bg-light-primary/10 transition-colors"
                     >
                       <span className="material-symbols-outlined text-[17px]" aria-hidden="true">open_in_new</span>
@@ -150,7 +150,7 @@ export const BookmarksView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => deleteBookmark(bm.id)}
-                    aria-label={`Delete bookmark ${bm.title}`}
+                    aria-label={`${t('delete')} ${bm.title}`}
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
@@ -164,7 +164,7 @@ export const BookmarksView: React.FC = () => {
         <div className="rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 overflow-hidden">
           {filteredReading.length === 0 ? (
             <div className="p-8 text-center text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Your reading list is empty. Save any article from Reader Mode.
+              {t('noReading')}
             </div>
           ) : (
             filteredReading.map((item) => (
@@ -192,7 +192,7 @@ export const BookmarksView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => removeReadingItem(item.id)}
-                  aria-label={`Remove ${item.title} from reading list`}
+                  aria-label={`${t('removeLabel')} ${item.title}`}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
@@ -208,7 +208,7 @@ export const BookmarksView: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Add Bookmark"
+          aria-label={t('addBookmark')}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setAddOpen(false)}
         >
@@ -218,12 +218,12 @@ export const BookmarksView: React.FC = () => {
             className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant p-6 space-y-4 shadow-2xl"
           >
             <h3 className="text-[19px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
-              Add Bookmark
+              {t('addBookmark')}
             </h3>
             <div className="space-y-3">
               <div>
                 <label className="block text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1">
-                  Title
+                  {t('titleLabel')}
                 </label>
                 <input
                   type="text"
@@ -249,7 +249,7 @@ export const BookmarksView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1">
-                  Folder
+                  {t('folderLabel')}
                 </label>
                 <input
                   type="text"
@@ -266,13 +266,13 @@ export const BookmarksView: React.FC = () => {
                 onClick={() => setAddOpen(false)}
                 className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="submit"
                 className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold cursor-pointer"
               >
-                Save Bookmark
+                {t('saveBookmark')}
               </button>
             </div>
           </form>

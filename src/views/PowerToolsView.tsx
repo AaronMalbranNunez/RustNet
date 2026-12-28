@@ -39,7 +39,7 @@ function base64ToUtf8(input: string): string {
 }
 
 export const PowerToolsView: React.FC = () => {
-  const { lang, setLang, shields, privacy, activeTab, currentBlockedCount, showToast } = useBrowser();
+  const { lang, setLang, shields, privacy, activeTab, currentBlockedCount, showToast, t } = useBrowser();
 
   // Tool 1: URL Tracker Stripper
   const [dirtyUrl, setDirtyUrl] = useState(
@@ -98,20 +98,20 @@ export const PowerToolsView: React.FC = () => {
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-light-shield-green-bg dark:bg-shield-green-bg border border-light-shield-green-border dark:border-shield-green-border text-light-shield-green dark:text-shield-green text-[12px] font-semibold mb-2">
             <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">offline_bolt</span>
-            Offline-First · Zero Telemetry
+            {t('offline_badge')}
           </div>
           <h1 className="text-[28px] leading-[34px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface tracking-tight">
-            Exclusive Power Tools
+            {t('page_title')}
           </h1>
           <p className="text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-            Built-in utilities executed locally in memory—no external requests or uploads.
+            {t('page_subtitle')}
           </p>
         </div>
 
         <select
           value={lang}
           onChange={(e) => setLang(e.target.value as LangCode)}
-          aria-label="Tools language"
+          aria-label={t('languageLabel')}
           className="h-9 px-3 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer self-start sm:self-auto"
         >
           <option value="en">English (EN)</option>
@@ -132,16 +132,16 @@ export const PowerToolsView: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]" aria-hidden="true">link_off</span>
                 </div>
                 <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-                  URL Tracker Stripper
+                  {t('t1_title')}
                 </h2>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green text-[11px] font-semibold tabular-nums">
-                {removedCount} stripped
+                {removedCount} {t('t1_stripped')}
               </span>
             </div>
 
             <label className="block text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Paste URL with tracking parameters
+              {t('t1_label')}
             </label>
             <textarea
               value={dirtyUrl}
@@ -152,10 +152,10 @@ export const PowerToolsView: React.FC = () => {
 
             <div className="p-3 rounded-xl bg-light-shield-green-bg/50 dark:bg-shield-green-bg/50 border border-light-shield-green-border/60 dark:border-shield-green-border/60">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-light-shield-green dark:text-shield-green mb-1">
-                Clean URL
+                {t('t1_clean')}
               </div>
               <div className="text-[12px] font-mono break-all text-light-on-surface dark:text-dark-on-surface">
-                {cleanedUrl || 'Enter a URL above'}
+                {cleanedUrl}
               </div>
             </div>
           </div>
@@ -163,10 +163,10 @@ export const PowerToolsView: React.FC = () => {
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => copyText(cleanedUrl, 'Clean URL copied to clipboard')}
+              onClick={() => copyText(cleanedUrl, t('t1_copy'))}
               className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer"
             >
-              Copy Clean URL
+              {t('t1_copy')}
             </button>
           </div>
         </section>
@@ -180,7 +180,7 @@ export const PowerToolsView: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px]" aria-hidden="true">data_object</span>
                 </div>
                 <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-                  Offline JSON &amp; Base64 Scratchpad
+                  {t('t2_title')}
                 </h2>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant text-[11px] font-medium">
@@ -192,7 +192,7 @@ export const PowerToolsView: React.FC = () => {
               value={scratchpad}
               onChange={(e) => setScratchpad(e.target.value)}
               rows={5}
-              aria-label="JSON and Base64 scratchpad"
+              aria-label={t('t2_title')}
               className="w-full p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-mono text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-brand-purple"
             />
           </div>
@@ -203,21 +203,21 @@ export const PowerToolsView: React.FC = () => {
               onClick={handleFormatJson}
               className="h-9 px-3.5 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold cursor-pointer"
             >
-              Format JSON
+              {t('t2_fmt')}
             </button>
             <button
               type="button"
               onClick={handleToBase64}
               className="h-9 px-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
             >
-              To Base64
+              {t('t2_enc')}
             </button>
             <button
               type="button"
               onClick={handleFromBase64}
               className="h-9 px-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
             >
-              From Base64
+              {t('t2_dec')}
             </button>
           </div>
         </section>
@@ -230,11 +230,11 @@ export const PowerToolsView: React.FC = () => {
                 <span className="material-symbols-outlined text-[20px] icon-filled" aria-hidden="true">radar</span>
               </div>
               <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-                Site Privacy X-Ray
+                {t('t3_title')}
               </h2>
             </div>
             <span className="text-[12px] font-mono text-light-shield-green dark:text-shield-green font-semibold tabular-nums">
-              {privacy.blockingLevel.toUpperCase()}
+              {privacy.blockingLevel === 'aggressive' ? t('aggressive').toUpperCase() : t('standard').toUpperCase()}
             </span>
           </div>
 
@@ -244,7 +244,7 @@ export const PowerToolsView: React.FC = () => {
                 {shields.siteEnabled ? currentBlockedCount : 0}
               </div>
               <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Tab Blocked
+                {t('t3_m1')}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low">
@@ -252,7 +252,7 @@ export const PowerToolsView: React.FC = () => {
                 {privacy.totalBlockedAllTime.toLocaleString()}
               </div>
               <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                All-Time
+                {t('t3_m2')}
               </div>
             </div>
             <div className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low">
@@ -260,7 +260,7 @@ export const PowerToolsView: React.FC = () => {
                 {shields.httpsUpgrade ? 'TLS 1.3' : 'Mixed'}
               </div>
               <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Transport
+                {t('t3_m3')}
               </div>
             </div>
           </div>
@@ -268,7 +268,7 @@ export const PowerToolsView: React.FC = () => {
           <div className="space-y-2.5">
             <div>
               <div className="flex justify-between text-[12px] mb-1">
-                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">Ad Networks</span>
+                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{t('t3_bar1')}</span>
                 <span className="font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">62%</span>
               </div>
               <div className="h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
@@ -277,7 +277,7 @@ export const PowerToolsView: React.FC = () => {
             </div>
             <div>
               <div className="flex justify-between text-[12px] mb-1">
-                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">Analytics Beacons</span>
+                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{t('t3_bar2')}</span>
                 <span className="font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">26%</span>
               </div>
               <div className="h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
@@ -286,7 +286,7 @@ export const PowerToolsView: React.FC = () => {
             </div>
             <div>
               <div className="flex justify-between text-[12px] mb-1">
-                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">Canvas Fingerprinting</span>
+                <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{t('t3_bar3')}</span>
                 <span className="font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">12%</span>
               </div>
               <div className="h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
@@ -303,7 +303,7 @@ export const PowerToolsView: React.FC = () => {
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">qr_code_2</span>
             </div>
             <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-              Local Tab QR &amp; Share
+              {t('t4_title')}
             </h2>
           </div>
 
@@ -349,10 +349,10 @@ export const PowerToolsView: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => copyText(`[${shareTitle}](${shareUrl})`, 'Markdown link copied to clipboard')}
+                onClick={() => copyText(`[${shareTitle}](${shareUrl})`, t('t4_btn'))}
                 className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold hover:brightness-110 transition-all cursor-pointer"
               >
-                Copy Markdown Link
+                {t('t4_btn')}
               </button>
             </div>
           </div>

@@ -6,7 +6,7 @@ import { STORE_EXTENSIONS } from '../data/seedData';
 import type { ExtensionItem } from '../types/rustnet';
 
 export const ExtensionsView: React.FC = () => {
-  const { extensions, toggleExtension, devMode, setDevMode, installExtension } = useBrowser();
+  const { extensions, toggleExtension, devMode, setDevMode, installExtension, t } = useBrowser();
   const [search, setSearch] = useState('');
   const [storeOpen, setStoreOpen] = useState(false);
   const [permModalExt, setPermModalExt] = useState<ExtensionItem | null>(null);
@@ -25,16 +25,16 @@ export const ExtensionsView: React.FC = () => {
   return (
     <SettingsLayout
       activeRoute="settings-extensions"
-      title="Extensions Manager"
-      subtitle="Sandboxed Manifest V3 extensions verified for local privacy."
+      title={t('extensionsTitle')}
+      subtitle={t('extensionsSubtitle')}
       headerRight={
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center gap-2 text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-            <span>Developer Mode</span>
+            <span>{t('developerMode')}</span>
             <ToggleSwitch
               checked={devMode}
               onChange={() => setDevMode(!devMode)}
-              ariaLabel="Toggle Developer Mode"
+              ariaLabel={t('developerMode')}
               size="sm"
             />
           </div>
@@ -43,7 +43,7 @@ export const ExtensionsView: React.FC = () => {
             onClick={() => setStoreOpen(true)}
             className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
           >
-            Browse Web Store
+            {t('browseStore')}
           </button>
         </div>
       }
@@ -57,8 +57,8 @@ export const ExtensionsView: React.FC = () => {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter installed extensions..."
-          aria-label="Filter extensions"
+          placeholder={t('filterExtensions')}
+          aria-label={t('filterExtensions')}
           className="w-full h-10 pl-10 pr-4 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
         />
       </div>
@@ -95,7 +95,7 @@ export const ExtensionsView: React.FC = () => {
               <ToggleSwitch
                 checked={ext.enabled}
                 onChange={() => toggleExtension(ext.id)}
-                ariaLabel={`Toggle ${ext.name}`}
+                ariaLabel={`${t('toggleLabel')} ${ext.name}`}
                 variant={ext.accentActive ? 'shield' : 'primary'}
                 size="sm"
               />
@@ -114,7 +114,7 @@ export const ExtensionsView: React.FC = () => {
                 onClick={() => setPermModalExt(ext)}
                 className="font-semibold text-light-primary dark:text-electric-blue hover:underline shrink-0 cursor-pointer"
               >
-                Permissions
+                {t('permissionsBtn')}
               </button>
             </div>
           </div>
@@ -137,16 +137,16 @@ export const ExtensionsView: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-[19px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
-                  Browse Web Store
+                  {t('browseStore')}
                 </h3>
                 <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                  Audited privacy-friendly extensions ready to install locally.
+                  {t('storeDesc')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setStoreOpen(false)}
-                aria-label="Close store"
+                aria-label={t('close')}
                 className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
@@ -186,13 +186,13 @@ export const ExtensionsView: React.FC = () => {
                           accessLabel: item.accessLabel,
                           enabled: true,
                           icon: item.icon,
-                          permissions: [item.accessLabel, 'Run declarative content rules'],
+                          permissions: [item.accessLabel, 'Manifest V3'],
                           accentActive: true,
                         })
                       }
                       className="h-8 px-3.5 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold disabled:opacity-50 shrink-0 cursor-pointer disabled:cursor-default"
                     >
-                      {alreadyInstalled ? 'Installed' : 'Install'}
+                      {alreadyInstalled ? t('installedBtn') : t('installExtBtn')}
                     </button>
                   </div>
                 );
@@ -207,7 +207,7 @@ export const ExtensionsView: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`${permModalExt.name} permissions`}
+          aria-label={`${permModalExt.name} ${t('permissionsBtn')}`}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPermModalExt(null)}
         >
@@ -237,7 +237,7 @@ export const ExtensionsView: React.FC = () => {
                 onClick={() => setPermModalExt(null)}
                 className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold cursor-pointer"
               >
-                Close
+                {t('close')}
               </button>
             </div>
           </div>

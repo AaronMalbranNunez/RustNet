@@ -39,7 +39,7 @@ export const NewTabView: React.FC = () => {
           <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">
             verified_user
           </span>
-          <span>Zero telemetry · Encrypted DNS active · {privacy.totalBlockedAllTime.toLocaleString()} blocked</span>
+          <span>{t('telemetryPill')} · {privacy.totalBlockedAllTime.toLocaleString()} {t('blockedLabel')}</span>
         </div>
 
         {/* Display Brand Logo */}
@@ -47,9 +47,7 @@ export const NewTabView: React.FC = () => {
           RustNet
         </h1>
         <p className="mt-2 text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant text-center">
-          {t('newtab_subtitle') !== 'newtab_subtitle'
-            ? t('newtab_subtitle')
-            : 'Private desktop browsing with zero tracking and instant local tools.'}
+          {t('newtabSubtitle')}
         </p>
 
         {/* Large Pill Search Bar + Autocomplete Dropdown */}
@@ -75,8 +73,8 @@ export const NewTabView: React.FC = () => {
                 setQuery(e.target.value);
                 setDropdownOpen(true);
               }}
-              aria-label="Search the web privately"
-              placeholder="Search privately or type !bang..."
+              aria-label={t('searchPlaceholder')}
+              placeholder={t('searchPlaceholder')}
               className="flex-1 bg-transparent text-[15px] text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 dark:placeholder:text-dark-on-surface-variant/70 focus:outline-none min-w-0"
             />
             {query && (
@@ -93,7 +91,7 @@ export const NewTabView: React.FC = () => {
               type="submit"
               className="h-9 px-5 rounded-full bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Search
+              {t('searchBtn')}
             </button>
           </div>
 
@@ -137,7 +135,7 @@ export const NewTabView: React.FC = () => {
                     </span>
                   )}
                   <span className="text-[11px] uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0">
-                    {s.type}
+                    {s.type === 'recent' ? t('recentLabel') : s.type === 'bang' ? t('bangLabel') : t('suggestionLabel')}
                   </span>
                 </button>
               ))}
@@ -148,7 +146,7 @@ export const NewTabView: React.FC = () => {
         {/* Fast Bang Hints */}
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
           <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mr-1">
-            Fast bangs:
+            {t('fastBangs')}
           </span>
           {BANG_CHIPS.map((bang) => (
             <button
@@ -168,7 +166,7 @@ export const NewTabView: React.FC = () => {
             onClick={() => navigate('settings-bangs')}
             className="px-2.5 py-1 rounded-md text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue transition-colors cursor-pointer"
           >
-            Manage →
+            {t('manage')}
           </button>
         </div>
 
@@ -234,7 +232,7 @@ export const NewTabView: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-brand-purple hover:underline font-medium cursor-pointer"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">visibility_off</span>
-            Open Private Window
+            {t('openPrivateWindow')}
           </button>
           <span className="text-light-outline-variant dark:text-dark-outline-variant">·</span>
           <button
@@ -243,7 +241,7 @@ export const NewTabView: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue font-medium cursor-pointer"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">handyman</span>
-            Power Tools
+            {t('powerTools')}
           </button>
           <span className="text-light-outline-variant dark:text-dark-outline-variant">·</span>
           <button
@@ -252,7 +250,7 @@ export const NewTabView: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue font-medium cursor-pointer"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">bookmarks</span>
-            Bookmarks &amp; Reading List
+            {t('bookmarksReadingLink')}
           </button>
         </div>
       </div>

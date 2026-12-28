@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { BrowserProvider, useBrowser } from './context/BrowserContext';
@@ -23,7 +23,9 @@ import { SearchResultsView } from './views/SearchResultsView';
 import { VideoSearchView } from './views/VideoSearchView';
 
 const BrowserViewport: React.FC = () => {
-  const { activeTab, toast, reloadPulse } = useBrowser();
+  const { activeTab, toast, reloadPulse, toggleReaderMode, t } = useBrowser();
+  const [readerScale, setReaderScale] = useState(1);
+  const inlineReaderOn = Boolean(activeTab.readerActive && activeTab.route !== 'web' && activeTab.route !== 'reader');
 
   const renderView = () => {
     switch (activeTab.route) {
@@ -60,7 +62,7 @@ const BrowserViewport: React.FC = () => {
           <div className="min-h-[calc(100vh-84px)] flex flex-col items-center justify-center p-8 text-center">
             <div className="w-10 h-10 rounded-full border-2 border-light-primary dark:border-electric-blue border-t-transparent animate-spin mb-4" />
             <p className="text-[14px] font-medium text-light-on-surface dark:text-dark-on-surface">
-              Loading {activeTab.webUrl || activeTab.url}…
+              {t('loadingPage')} {activeTab.webUrl || activeTab.url}…
             </p>
           </div>
         );
@@ -72,7 +74,46 @@ const BrowserViewport: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-bg-light-start to-bg-light-end dark:from-bg-deep-start dark:to-bg-deep-end text-light-on-background dark:text-dark-on-background transition-colors duration-[200ms]">
       <BrowserChrome />
-      <main key={`${activeTab.id}-${activeTab.route}-${reloadPulse}`} className="flex-1 min-w-0">
+      {inlineReaderOn && (
+        <div className="sticky top-[84px] z-30 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/70 bg-[#FAF7F2]/95 dark:bg-[#0F131D]/95 backdrop-blur-md px-4 py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[12px] font-semibold text-light-primary dark:text-electric-blue">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">auto_stories</span>
+            <span>{t('readerCleanTypo')}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex items-center rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant overflow-hidden bg-white dark:bg-dark-surface-container">
+              <button
+                type="button"
+                onClick={() => setReaderScale((s) => Math.max(0.88, Number((s - 0.08).toFixed(2))))}
+                className="h-7 px-2.5 text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                onClick={() => setReaderScale((s) => Math.min(1.25, Number((s + 0.08).toFixed(2))))}
+                className="h-7 px-2.5 text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface border-l border-light-outline-variant/50 dark:border-dark-outline-variant cursor-pointer"
+              >
+                A+
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={toggleReaderMode}
+              className="h-7 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[11px] font-semibold cursor-pointer"
+            >
+              {t('exitReader')}
+            </button>
+          </div>
+        </div>
+      )}
+      <main
+        key={`${activeTab.id}-${activeTab.route}-${reloadPulse}`}
+        className={`flex-1 min-w-0 transition-colors ${
+          inlineReaderOn ? 'bg-[#FAF7F2] dark:bg-[#0F131D] max-w-5xl w-full mx-auto px-2 sm:px-6' : ''
+        }`}
+        style={inlineReaderOn ? { zoom: readerScale } : undefined}
+      >
         {renderView()}
       </main>
 

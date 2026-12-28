@@ -13,6 +13,7 @@ export const DownloadsHistoryView: React.FC = () => {
     clearHistory,
     navigate,
     showToast,
+    t,
   } = useBrowser();
 
   const [activeSubTab, setActiveSubTab] = useState<'downloads' | 'history'>('downloads');
@@ -40,15 +41,15 @@ export const DownloadsHistoryView: React.FC = () => {
   return (
     <SettingsLayout
       activeRoute="settings-downloads"
-      title="Downloads & History"
-      subtitle="Verify downloaded binaries locally and manage your private browsing log."
+      title={t('downloadsTitle')}
+      subtitle={t('downloadsSubtitle')}
       headerRight={
         <button
           type="button"
           onClick={() => (activeSubTab === 'downloads' ? clearDownloads() : clearHistory())}
           className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-red-400 hover:text-red-500 transition-colors cursor-pointer whitespace-nowrap"
         >
-          Clear All
+          {t('clearAll')}
         </button>
       }
     >
@@ -64,7 +65,7 @@ export const DownloadsHistoryView: React.FC = () => {
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
-            Downloads ({downloads.length})
+            {t('downloadsTab')} ({downloads.length})
           </button>
           <button
             type="button"
@@ -75,7 +76,7 @@ export const DownloadsHistoryView: React.FC = () => {
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
             }`}
           >
-            History ({historyItems.length})
+            {t('historyTab')} ({historyItems.length})
           </button>
         </div>
 
@@ -83,8 +84,8 @@ export const DownloadsHistoryView: React.FC = () => {
           type="text"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder={activeSubTab === 'downloads' ? 'Filter downloads...' : 'Filter history...'}
-          aria-label="Filter downloads or history"
+          placeholder={activeSubTab === 'downloads' ? t('filterDownloads') : t('filterHistory')}
+          aria-label={activeSubTab === 'downloads' ? t('filterDownloads') : t('filterHistory')}
           className="h-9 px-3.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface sm:w-64 focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
         />
       </div>
@@ -112,7 +113,7 @@ export const DownloadsHistoryView: React.FC = () => {
                       </div>
                       <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
                         {dl.domain} · {dl.downloadedMb.toFixed(1)} MB / {dl.totalMb} MB ·{' '}
-                        {dl.status === 'paused' ? 'Paused' : `${dl.speedMbps} MB/s`}
+                        {dl.status === 'paused' ? t('pausedLabel') : `${dl.speedMbps} MB/s`}
                       </div>
                     </div>
                   </div>
@@ -122,14 +123,14 @@ export const DownloadsHistoryView: React.FC = () => {
                       onClick={() => toggleDownloadPause(dl.id)}
                       className="h-8 px-3 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
                     >
-                      {dl.status === 'paused' ? 'Resume' : 'Pause'}
+                      {dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
                     </button>
                     <button
                       type="button"
                       onClick={() => cancelDownload(dl.id)}
                       className="h-8 px-3 rounded-lg bg-red-500/10 text-red-500 text-[12px] font-semibold cursor-pointer"
                     >
-                      Cancel
+                      {t('cancel')}
                     </button>
                   </div>
                 </div>
@@ -147,7 +148,7 @@ export const DownloadsHistoryView: React.FC = () => {
           <div className="rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 overflow-hidden">
             {completedDownloads.length === 0 && activeDownloads.length === 0 ? (
               <div className="p-8 text-center text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                No downloads in list.
+                {t('noDownloads')}
               </div>
             ) : (
               completedDownloads.map((dl) => (
@@ -166,7 +167,7 @@ export const DownloadsHistoryView: React.FC = () => {
                         {dl.sha256Verified && (
                           <span className="inline-flex items-center gap-1 text-light-shield-green dark:text-shield-green font-semibold">
                             <span className="material-symbols-outlined text-[13px] icon-filled" aria-hidden="true">verified</span>
-                            SHA-256 Verified
+                            {t('shaVerified')}
                           </span>
                         )}
                       </div>
@@ -174,10 +175,10 @@ export const DownloadsHistoryView: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => showToast(`Opened local folder for ${dl.filename}`)}
+                    onClick={() => showToast(`${t('openedFolderToast')} ${dl.filename}`)}
                     className="h-8 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue shrink-0 self-start sm:self-auto cursor-pointer"
                   >
-                    Show in folder
+                    {t('showInFolder')}
                   </button>
                 </div>
               ))
@@ -188,7 +189,7 @@ export const DownloadsHistoryView: React.FC = () => {
         <div className="rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 overflow-hidden">
           {filteredHistory.length === 0 ? (
             <div className="p-8 text-center text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Local history is empty. Private tabs never record entries here.
+              {t('noHistory')}
             </div>
           ) : (
             filteredHistory.map((item) => (
@@ -218,7 +219,7 @@ export const DownloadsHistoryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => removeHistoryItem(item.id)}
-                  aria-label={`Remove history item ${item.title}`}
+                  aria-label={`${t('removeLabel')} ${item.title}`}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-red-500 hover:bg-red-500/10 cursor-pointer shrink-0"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>

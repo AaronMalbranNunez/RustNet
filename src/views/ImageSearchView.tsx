@@ -6,7 +6,7 @@ import { IMAGE_GALLERY } from '../data/seedData';
 import type { MediaAsset } from '../types/rustnet';
 
 export const ImageSearchView: React.FC = () => {
-  const { countryFilter, dateFilter, showToast } = useBrowser();
+  const { countryFilter, dateFilter, showToast, t } = useBrowser();
   const [selected, setSelected] = useState<MediaAsset | null>(null);
 
   const filteredImages = useMemo(() => {
@@ -39,10 +39,10 @@ export const ImageSearchView: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-8 py-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
           <span className="tabular-nums">
-            Showing {filteredImages.length} high-resolution images · Click any artwork to open the Lightbox viewer
+            {filteredImages.length} · {t('imagesMeta')}
           </span>
           <span className="text-light-shield-green dark:text-shield-green font-medium">
-            Proxy-cached · Zero external referrer headers
+            {t('imagesProxy')}
           </span>
         </div>
 
@@ -115,7 +115,7 @@ export const ImageSearchView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelected(null)}
-                    aria-label="Close lightbox"
+                    aria-label={t('close')}
                     className="w-8 h-8 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high shrink-0 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
@@ -125,24 +125,24 @@ export const ImageSearchView: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => showToast(`Opened ${selected.domain} privately (referrer stripped)`)}
+                    onClick={() => showToast(`${t('visitSource')}: ${selected.domain}`)}
                     className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer"
                   >
-                    Visit Source
+                    {t('visitSource')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => showToast(`Saved "${selected.shortTitle}" metadata locally`)}
+                    onClick={() => showToast(`${t('copyInfo')}: "${selected.shortTitle}"`)}
                     className="h-9 px-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
                   >
-                    Copy Info
+                    {t('copyInfo')}
                   </button>
                 </div>
 
                 {/* Related Images */}
                 <div className="pt-3 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60">
                   <h3 className="text-[12px] font-semibold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant mb-3">
-                    Related Images
+                    {t('relatedImages')}
                   </h3>
                   <div className="grid grid-cols-2 gap-2.5">
                     {relatedImages.map((rel) => (

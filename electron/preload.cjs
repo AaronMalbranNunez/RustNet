@@ -10,6 +10,11 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   goForward: (tabId) => ipcRenderer.send('rustnet:go-forward', { tabId }),
   reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
   setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
+  minimizeWindow: () => ipcRenderer.send('rustnet:window-minimize'),
+  maximizeWindow: () => ipcRenderer.send('rustnet:window-maximize'),
+  closeWindow: () => ipcRenderer.send('rustnet:window-close'),
+  toggleReaderMode: (tabId, isDark, labels) =>
+    ipcRenderer.invoke('rustnet:toggle-reader', { tabId, isDark, labels }),
   onTabUpdated: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('rustnet:tab-updated', listener);

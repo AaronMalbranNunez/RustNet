@@ -6,6 +6,7 @@ export interface DesktopTabUpdate {
   canGoForward?: boolean;
   loading?: boolean;
   blocked?: number;
+  readerActive?: boolean;
 }
 
 export interface DesktopDownloadUpdate {
@@ -28,6 +29,14 @@ export interface RustNetDesktopBridge {
   goForward: (tabId: string) => void;
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
+  minimizeWindow: () => void;
+  maximizeWindow: () => void;
+  closeWindow: () => void;
+  toggleReaderMode: (
+    tabId: string,
+    isDark: boolean,
+    labels: { exitLabel: string; minReadLabel: string; noContentLabel: string }
+  ) => Promise<{ active: boolean; ok: boolean; reason?: string }>;
   onTabUpdated: (cb: (payload: DesktopTabUpdate) => void) => () => void;
   onBlockedCount: (cb: (payload: { tabId: string; count: number }) => void) => () => void;
   onOpenUrlInNewTab: (cb: (payload: { url: string; isPrivate: boolean }) => void) => () => void;

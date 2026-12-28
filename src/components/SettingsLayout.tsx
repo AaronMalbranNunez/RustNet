@@ -10,15 +10,6 @@ interface SettingsLayoutProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS: { route: RouteId; label: string; icon: string }[] = [
-  { route: 'settings-privacy', label: 'Privacy & Shields', icon: 'verified_user' },
-  { route: 'settings-account', label: 'Account & Import', icon: 'person' },
-  { route: 'settings-extensions', label: 'Extensions', icon: 'extension' },
-  { route: 'settings-bookmarks', label: 'Bookmarks & Reading', icon: 'bookmarks' },
-  { route: 'settings-bangs', label: 'Bangs & Shortcuts', icon: 'bolt' },
-  { route: 'settings-downloads', label: 'Downloads & History', icon: 'folder_open' },
-];
-
 export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
   title,
   subtitle,
@@ -26,24 +17,32 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
   headerRight,
   children,
 }) => {
-  const { navigate } = useBrowser();
+  const { navigate, t } = useBrowser();
+
+  const navItems: { route: RouteId; label: string; icon: string }[] = [
+    { route: 'settings-privacy', label: t('navPrivacy'), icon: 'verified_user' },
+    { route: 'settings-account', label: t('navAccount'), icon: 'person' },
+    { route: 'settings-extensions', label: t('navExtensions'), icon: 'extension' },
+    { route: 'settings-bookmarks', label: t('navBookmarks'), icon: 'bookmarks' },
+    { route: 'settings-bangs', label: t('navBangs'), icon: 'bolt' },
+    { route: 'settings-downloads', label: t('navDownloads'), icon: 'folder_open' },
+  ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Sidebar */}
         <aside className="lg:col-span-3 lg:sticky lg:top-[108px] bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/75 backdrop-blur-xl rounded-xl border border-light-outline-variant/50 dark:border-dark-outline-variant/70 p-4 space-y-5">
           <div className="px-2">
             <h2 className="text-[18px] font-bold font-display text-light-on-surface dark:text-dark-on-surface">
-              Settings
+              {t('settingsTitle')}
             </h2>
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-              RustNet local browser profile
+              {t('settingsSubtitle')}
             </p>
           </div>
 
-          <nav className="space-y-1" aria-label="Settings navigation">
-            {NAV_ITEMS.map((item) => {
+          <nav className="space-y-1" aria-label={t('settingsTitle')}>
+            {navItems.map((item) => {
               const isActive = item.route === activeRoute;
               return (
                 <button
@@ -75,7 +74,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
               className="w-full px-3 py-2 rounded-lg flex items-center gap-2.5 text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">handyman</span>
-              Power Tools
+              {t('powerTools')}
             </button>
             <button
               type="button"
@@ -83,7 +82,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
               className="w-full px-3 py-2 rounded-lg flex items-center gap-2.5 text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">search</span>
-              Search Engine
+              {t('navSearchEngine')}
             </button>
             <button
               type="button"
@@ -91,12 +90,11 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
               className="w-full px-3 py-2 rounded-lg flex items-center gap-2.5 text-[13px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">home</span>
-              New Tab Home
+              {t('navNewTabHome')}
             </button>
           </div>
         </aside>
 
-        {/* Main Content */}
         <section className="lg:col-span-9 space-y-6 min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>

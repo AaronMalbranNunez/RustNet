@@ -5,7 +5,7 @@ import { useBrowser } from '../context/BrowserContext';
 import { MEDIA_ASSETS, NEWS_STORIES, TRENDING_TOPICS } from '../data/seedData';
 
 export const NewsSearchView: React.FC = () => {
-  const { navigate } = useBrowser();
+  const { navigate, t } = useBrowser();
   const featured = NEWS_STORIES.find((n) => n.featured) || NEWS_STORIES[0];
   const rest = NEWS_STORIES.filter((n) => n.id !== featured.id);
 
@@ -33,7 +33,7 @@ export const NewsSearchView: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-2 text-[12px] mb-2">
                     <span className="px-2 py-0.5 rounded bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue font-semibold">
-                      Top Story
+                      {t('topStory')}
                     </span>
                     <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">
                       {featured.source}
@@ -51,7 +51,7 @@ export const NewsSearchView: React.FC = () => {
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-light-primary dark:text-electric-blue">
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">auto_stories</span>
-                  Read cleanly in Reader Mode
+                  {t('readCleanly')}
                 </span>
               </div>
             </article>
@@ -100,7 +100,7 @@ export const NewsSearchView: React.FC = () => {
                   trending_up
                 </span>
                 <h2 className="text-[16px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
-                  Trending Topics
+                  {t('trendingTopics')}
                 </h2>
               </div>
 

@@ -9,7 +9,7 @@ import {
   INITIAL_READING_LIST,
   READER_ARTICLES,
 } from '../data/seedData';
-import { extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
+import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
 import { getDesktopBridge, isDesktopBrowser } from '../utils/desktopBridge';
 import type {
   BangItem,
@@ -54,6 +54,7 @@ interface BrowserContextValue {
   goBack: () => void;
   goForward: () => void;
   reloadTab: () => void;
+  toggleReaderMode: () => void;
   submitOmnibox: (raw: string) => void;
   shieldsOpen: boolean;
   setShieldsOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -100,6 +101,7 @@ interface BrowserContextValue {
 
 const DEFAULT_PRIVACY: PrivacySettings = {
   blockingLevel: 'aggressive',
+  searchEngine: 'google',
   httpsOnly: true,
   antiFingerprint: true,
   preventWebRtc: true,
@@ -125,44 +127,45 @@ const DEFAULT_SYNC: SyncSettings = {
   openTabs: false,
 };
 
-function getRouteMeta(route: RouteId, query?: string, articleId?: string): { title: string; icon: string; url: string } {
+function getRouteMeta(route: RouteId, query?: string, articleId?: string, lang: LangCode = 'en'): { title: string; icon: string; url: string } {
+  const dict = I18N[lang] || I18N.en;
   const q = (query || 'rust programming language').trim();
   const encQ = encodeURIComponent(q).replace(/%20/g, '+');
   switch (route) {
     case 'newtab':
-      return { title: 'New Tab', icon: 'travel_explore', url: 'rustnet://newtab' };
+      return { title: dict.tabNewTab || 'New Tab', icon: 'travel_explore', url: 'rustnet://newtab' };
     case 'private':
-      return { title: 'Private Tab', icon: 'visibility_off', url: 'rustnet://private' };
+      return { title: dict.tabPrivate || 'Private Tab', icon: 'visibility_off', url: 'rustnet://private' };
     case 'search':
       return { title: q, icon: 'search', url: `https://rustnet.search/q?text=${encQ}` };
     case 'images':
-      return { title: `${q} — Images`, icon: 'image', url: `https://rustnet.search/images?q=${encQ}` };
+      return { title: `${q} — ${dict.tabImages || 'Images'}`, icon: 'image', url: `https://rustnet.search/images?q=${encQ}` };
     case 'news':
-      return { title: `${q} — News`, icon: 'newspaper', url: `https://rustnet.search/news?q=${encQ}` };
+      return { title: `${q} — ${dict.tabNews || 'News'}`, icon: 'newspaper', url: `https://rustnet.search/news?q=${encQ}` };
     case 'videos':
-      return { title: `${q} — Videos`, icon: 'play_circle', url: `https://rustnet.search/videos?q=${encQ}` };
+      return { title: `${q} — ${dict.tabVideos || 'Videos'}`, icon: 'play_circle', url: `https://rustnet.search/videos?q=${encQ}` };
     case 'reader': {
       const art = READER_ARTICLES[articleId || 'memory-safety'] || READER_ARTICLES['memory-safety'];
       return {
-        title: `Reader — ${art.id === 'memory-safety' ? 'Memory Safety in Rust' : art.title}`,
+        title: `${dict.readerMode || 'Reader'} — ${art.id === 'memory-safety' ? 'Memory Safety in Rust' : art.title}`,
         icon: 'auto_stories',
         url: art.url,
       };
     }
     case 'tools':
-      return { title: 'Power Tools', icon: 'handyman', url: 'rustnet://tools' };
+      return { title: dict.tabPowerTools || 'Power Tools', icon: 'handyman', url: 'rustnet://tools' };
     case 'settings-privacy':
-      return { title: 'Settings — Privacy & Shields', icon: 'settings', url: 'rustnet://settings/privacy' };
+      return { title: dict.tabPrivacy || 'Settings — Privacy & Shields', icon: 'settings', url: 'rustnet://settings/privacy' };
     case 'settings-account':
-      return { title: 'Account & Browser Import', icon: 'person', url: 'rustnet://settings/account' };
+      return { title: dict.tabAccount || 'Account & Browser Import', icon: 'person', url: 'rustnet://settings/account' };
     case 'settings-extensions':
-      return { title: 'Extensions Manager', icon: 'extension', url: 'rustnet://extensions' };
+      return { title: dict.tabExtensions || 'Extensions Manager', icon: 'extension', url: 'rustnet://extensions' };
     case 'settings-bookmarks':
-      return { title: 'Bookmarks & Reading', icon: 'bookmarks', url: 'rustnet://bookmarks' };
+      return { title: dict.tabBookmarks || 'Bookmarks & Reading', icon: 'bookmarks', url: 'rustnet://bookmarks' };
     case 'settings-bangs':
-      return { title: 'Settings — Bangs & Shortcuts', icon: 'bolt', url: 'rustnet://settings/bangs' };
+      return { title: dict.tabBangs || 'Settings — Bangs & Shortcuts', icon: 'bolt', url: 'rustnet://settings/bangs' };
     case 'settings-downloads':
-      return { title: 'Downloads & History', icon: 'folder_open', url: 'rustnet://downloads' };
+      return { title: dict.tabDownloads || 'Downloads & History', icon: 'folder_open', url: 'rustnet://downloads' };
     case 'web': {
       const target = query || 'https://www.youtube.com';
       let host = target;
@@ -225,7 +228,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [shieldsOpen, setShieldsOpen] = useState(false);
   const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
-  const [privacy, setPrivacy] = useState<PrivacySettings>(() => readJson('rustnet_privacy', DEFAULT_PRIVACY));
+  const [privacy, setPrivacy] = useState<PrivacySettings>(() => {
+    const saved = readJson('rustnet_privacy', DEFAULT_PRIVACY);
+    const validEngines = new Set(['google', 'brave', 'bing', 'rustnet']);
+    const searchEngine = validEngines.has(saved.searchEngine) ? saved.searchEngine : 'google';
+    return { ...DEFAULT_PRIVACY, ...saved, searchEngine };
+  });
   const [sync, setSync] = useState<SyncSettings>(() => readJson('rustnet_sync', DEFAULT_SYNC));
   const [bangs, setBangs] = useState<BangItem[]>(() => readJson('rustnet_bangs', INITIAL_BANGS));
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson('rustnet_bookmarks', INITIAL_BOOKMARKS));
@@ -256,10 +264,17 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.setItem('rustnet_theme', isDark ? 'dark' : 'light');
   }, [isDark]);
 
-  // Apply language
+  // Apply language & localize built-in tab titles
   useEffect(() => {
     document.documentElement.lang = lang;
     localStorage.setItem('rustnet_lang', lang);
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.route === 'web' || tab.route === 'search') return tab;
+        const meta = getRouteMeta(tab.route, tab.query, tab.articleId, lang);
+        return { ...tab, title: meta.title };
+      })
+    );
   }, [lang]);
 
   // Persist user data locally
@@ -379,6 +394,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     bridge.setOverlayOpen(shieldsOpen);
   }, [shieldsOpen]);
 
+  const tRef = React.useRef(t);
+  tRef.current = t;
+
   // Listen for real Chromium tab navigation, blocked trackers, popups, and downloads
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -397,6 +415,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
             canWebGoBack: payload.canGoBack ?? tab.canWebGoBack,
             canWebGoForward: payload.canGoForward ?? tab.canWebGoForward,
             webBlocked: payload.blocked ?? tab.webBlocked,
+            readerActive: payload.readerActive ?? tab.readerActive,
           };
         })
       );
@@ -422,11 +441,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ? {
                 ...t,
                 route: 'newtab',
-                title: 'New Tab',
+                title: tRef.current('tabNewTab'),
                 icon: 'travel_explore',
                 url: 'rustnet://newtab',
                 webUrl: undefined,
                 webLoading: false,
+                readerActive: false,
               }
             : t
         )
@@ -446,7 +466,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           downloadedMb: dl.downloadedMb,
           speedMbps: dl.status === 'downloading' ? 12.0 : 0,
           status: dl.status,
-          timestamp: dl.status === 'completed' ? 'Just now' : 'In progress',
+          timestamp: dl.status === 'completed' ? tRef.current('justNow') : tRef.current('inProgress'),
           icon: dl.status === 'completed' ? 'package_2' : 'downloading',
           sha256Verified: dl.status === 'completed',
         };
@@ -483,7 +503,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           const query = options?.query !== undefined ? options.query : tab.query;
           const articleId = options?.articleId !== undefined ? options.articleId : tab.articleId;
           const isPrivate = options?.isPrivate !== undefined ? options.isPrivate : route === 'private' ? true : tab.isPrivate;
-          const meta = getRouteMeta(route, query, articleId);
+          const meta = getRouteMeta(route, query, articleId, lang);
           const entry: HistoryEntryPoint = {
             route,
             url: meta.url,
@@ -530,11 +550,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
             isPrivate,
             history: nextHistory,
             historyIndex: nextIndex,
+            readerActive: route === 'reader',
           };
         })
       );
     },
-    [activeTabId, addNewTab]
+    [activeTabId, addNewTab, lang]
   );
 
   const openWebUrl = useCallback(
@@ -613,7 +634,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (tab.id !== activeTabId || tab.historyIndex <= 0) return tab;
         const nextIndex = tab.historyIndex - 1;
         const entry = tab.history[nextIndex];
-        const meta = getRouteMeta(entry.route, entry.query, entry.articleId);
+        const meta = getRouteMeta(entry.route, entry.query, entry.articleId, lang);
         return {
           ...tab,
           route: entry.route,
@@ -640,7 +661,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (tab.id !== activeTabId || tab.historyIndex >= tab.history.length - 1) return tab;
         const nextIndex = tab.historyIndex + 1;
         const entry = tab.history[nextIndex];
-        const meta = getRouteMeta(entry.route, entry.query, entry.articleId);
+        const meta = getRouteMeta(entry.route, entry.query, entry.articleId, lang);
         return {
           ...tab,
           route: entry.route,
@@ -662,8 +683,52 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
     setReloadPulse((n) => n + 1);
-    showToast('Page reloaded with zero trackers');
-  }, [activeTab.id, activeTab.route, showToast]);
+    showToast(t('reloadedToast'));
+  }, [activeTab.id, activeTab.route, showToast, t]);
+
+  const toggleReaderMode = useCallback(() => {
+    const bridge = getDesktopBridge();
+    if (bridge && activeTab.route === 'web') {
+      bridge
+        .toggleReaderMode(activeTab.id, isDark, {
+          exitLabel: t('exitReader'),
+          minReadLabel: t('readerMinutesRead'),
+          noContentLabel: t('readerNoContent'),
+        })
+        .then((res) => {
+          if (res?.ok) {
+            setTabs((prev) =>
+              prev.map((tab) => (tab.id === activeTab.id ? { ...tab, readerActive: res.active } : tab))
+            );
+            showToast(res.active ? t('readerModeOn') : t('readerModeOff'));
+          } else {
+            showToast(res?.reason || t('readerNoContent'));
+          }
+        })
+        .catch(() => {
+          showToast(t('readerNoContent'));
+        });
+      return;
+    }
+
+    // If currently on dedicated Reader article route, toggle back out
+    if (activeTab.route === 'reader') {
+      if (activeTab.historyIndex > 0) {
+        goBack();
+      } else {
+        navigate('newtab');
+      }
+      return;
+    }
+
+    // Otherwise toggle distraction-free in-page Reader Mode right on the current tab without navigating away
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === activeTab.id ? { ...tab, readerActive: !tab.readerActive } : tab
+      )
+    );
+    showToast(activeTab.readerActive ? t('readerModeOff') : t('readerModeOn'));
+  }, [activeTab.id, activeTab.route, activeTab.historyIndex, activeTab.readerActive, isDark, t, showToast, goBack, navigate]);
 
   const submitOmnibox = useCallback(
     (rawInput: string) => {
@@ -743,13 +808,33 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return navigate('search', { query: extUrl });
       }
 
-      // Regular web search (in Electron, use DuckDuckGo privacy search for real live web results)
+      // If desktop user types a bare known site name (e.g. "youtube", "github"), open it directly
       if (isDesktopBrowser()) {
-        return openWebUrl(`https://duckduckgo.com/?q=${encodeURIComponent(value)}`);
+        const matched = detectKnownSites(value);
+        if (matched.length > 0 && value.toLowerCase().trim() === matched[0].id) {
+          return openWebUrl(matched[0].url);
+        }
+        if (value.toLowerCase().trim() === matched[0]?.name.toLowerCase()) {
+          return openWebUrl(matched[0].url);
+        }
+
+        const engine = privacy.searchEngine || 'google';
+        const enc = encodeURIComponent(value);
+        if (engine === 'google') {
+          return openWebUrl(`https://www.google.com/search?q=${enc}`);
+        }
+        if (engine === 'brave') {
+          return openWebUrl(`https://search.brave.com/search?q=${enc}`);
+        }
+        if (engine === 'bing') {
+          return openWebUrl(`https://www.bing.com/search?q=${enc}`);
+        }
+        // 'rustnet' uses built-in search screen below
       }
+
       navigate('search', { query: value });
     },
-    [bangs, navigate, openWebUrl, showToast]
+    [bangs, navigate, openWebUrl, privacy.searchEngine, showToast]
   );
 
   const toggleShieldField = useCallback(
@@ -774,8 +859,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setShields(DEFAULT_SHIELDS);
     setSync(DEFAULT_SYNC);
     setBangs(INITIAL_BANGS);
-    showToast('Preferences restored to RustNet defaults');
-  }, [showToast]);
+    showToast(t('prefsRestoredToast'));
+  }, [showToast, t]);
 
   const toggleSync = useCallback((field: keyof SyncSettings) => {
     setSync((prev) => ({ ...prev, [field]: !prev[field] }));
@@ -797,9 +882,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         isCustom: true,
       };
       setBangs((prev) => [...prev, newItem]);
-      showToast(`Created bang ${newItem.prefix}`);
+      showToast(`${t('bangCreatedToast')} ${newItem.prefix}`);
     },
-    [showToast]
+    [showToast, t]
   );
 
   const deleteBang = useCallback((id: string) => {
@@ -809,9 +894,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const addBookmark = useCallback(
     (bm: Omit<BookmarkItem, 'id'>) => {
       setBookmarks((prev) => [{ id: `bm-${Date.now()}`, ...bm }, ...prev]);
-      showToast(`Bookmarked "${bm.title}"`);
+      showToast(`${t('bookmarkedToast')} "${bm.title}"`);
     },
-    [showToast]
+    [showToast, t]
   );
 
   const deleteBookmark = useCallback((id: string) => {
@@ -822,14 +907,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (item: Omit<ReadingListItem, 'id'>) => {
       setReadingList((prev) => {
         if (prev.some((r) => r.articleId === item.articleId)) {
-          showToast('Already saved in Reading List');
+          showToast(t('alreadyInReadingToast'));
           return prev;
         }
-        showToast('Saved to offline Reading List');
+        showToast(t('savedToReadingToast'));
         return [{ id: `rl-${Date.now()}`, ...item }, ...prev];
       });
     },
-    [showToast]
+    [showToast, t]
   );
 
   const removeReadingItem = useCallback((id: string) => {
@@ -853,8 +938,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const clearDownloads = useCallback(() => {
     setDownloads([]);
-    showToast('Download list cleared');
-  }, [showToast]);
+    showToast(t('downloadsClearedToast'));
+  }, [showToast, t]);
 
   const removeHistoryItem = useCallback((id: string) => {
     setHistoryItems((prev) => prev.filter((h) => h.id !== id));
@@ -862,14 +947,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const clearHistory = useCallback(() => {
     setHistoryItems([]);
-    showToast('Local browsing history cleared');
-  }, [showToast]);
+    showToast(t('historyClearedToast'));
+  }, [showToast, t]);
 
   const clearAllBrowsingData = useCallback(() => {
     setHistoryItems([]);
     setDownloads([]);
-    showToast('Cache, cookies, and local history cleared');
-  }, [showToast]);
+    showToast(t('allDataClearedToast'));
+  }, [showToast, t]);
 
   const toggleExtension = useCallback((id: string) => {
     setExtensions((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)));
@@ -879,11 +964,11 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (ext: ExtensionItem) => {
       setExtensions((prev) => {
         if (prev.some((e) => e.id === ext.id)) return prev;
-        showToast(`Installed ${ext.name}`);
+        showToast(`${t('installedExtToast')} ${ext.name}`);
         return [...prev, ext];
       });
     },
-    [showToast]
+    [showToast, t]
   );
 
   const activeDomain =
@@ -924,6 +1009,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         goBack,
         goForward,
         reloadTab,
+        toggleReaderMode,
         submitOmnibox,
         shieldsOpen,
         setShieldsOpen,

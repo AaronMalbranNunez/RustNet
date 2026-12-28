@@ -41,6 +41,7 @@ export interface BrowserTab {
   webBlocked?: number;
   canWebGoBack?: boolean;
   canWebGoForward?: boolean;
+  readerActive?: boolean;
 }
 
 export interface BangItem {
@@ -116,8 +117,11 @@ export interface ShieldsState {
   fingerprintsBlocked: number;
 }
 
+export type SearchEngineId = 'google' | 'rustnet' | 'brave' | 'bing';
+
 export interface PrivacySettings {
   blockingLevel: 'standard' | 'aggressive';
+  searchEngine: SearchEngineId;
   httpsOnly: boolean;
   antiFingerprint: boolean;
   preventWebRtc: boolean;

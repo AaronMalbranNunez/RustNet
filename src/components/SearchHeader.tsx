@@ -6,15 +6,8 @@ interface SearchHeaderProps {
   activeTabRoute: 'search' | 'images' | 'news' | 'videos';
 }
 
-const SEARCH_TABS: { route: 'search' | 'images' | 'news' | 'videos'; label: string; icon: string }[] = [
-  { route: 'search', label: 'All', icon: 'search' },
-  { route: 'images', label: 'Images', icon: 'image' },
-  { route: 'news', label: 'News', icon: 'newspaper' },
-  { route: 'videos', label: 'Videos', icon: 'play_circle' },
-];
-
 export const SearchHeader: React.FC<SearchHeaderProps> = ({ activeTabRoute }) => {
-  const { activeTab, navigate, countryFilter, setCountryFilter, dateFilter, setDateFilter } = useBrowser();
+  const { activeTab, navigate, countryFilter, setCountryFilter, dateFilter, setDateFilter, t } = useBrowser();
   const [queryInput, setQueryInput] = useState(activeTab.query || 'rust programming language');
 
   useEffect(() => {
@@ -28,10 +21,16 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({ activeTabRoute }) =>
     navigate(activeTabRoute as RouteId, { query: cleaned });
   };
 
+  const tabs: { route: 'search' | 'images' | 'news' | 'videos'; label: string; icon: string }[] = [
+    { route: 'search', label: t('tabAll'), icon: 'search' },
+    { route: 'images', label: t('tabImages'), icon: 'image' },
+    { route: 'news', label: t('tabNews'), icon: 'newspaper' },
+    { route: 'videos', label: t('tabVideos'), icon: 'play_circle' },
+  ];
+
   return (
     <div className="sticky top-[84px] z-30 bg-light-surface-container-lowest/80 dark:bg-dark-surface/80 backdrop-blur-xl border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
       <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-4">
-        {/* Top Row: Brand + Query + Filters */}
         <div className="flex flex-col md:flex-row md:items-center gap-3 md:gap-5">
           <button
             type="button"
@@ -50,14 +49,14 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({ activeTabRoute }) =>
                 type="text"
                 value={queryInput}
                 onChange={(e) => setQueryInput(e.target.value)}
-                aria-label="Search RustNet"
+                aria-label={t('searchPlaceholder')}
                 className="flex-1 bg-transparent text-[14px] text-light-on-surface dark:text-dark-on-surface focus:outline-none min-w-0"
               />
               {queryInput && (
                 <button
                   type="button"
                   onClick={() => setQueryInput('')}
-                  aria-label="Clear search"
+                  aria-label="Clear"
                   className="text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
@@ -67,7 +66,7 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({ activeTabRoute }) =>
                 type="submit"
                 className="h-7 px-3 rounded-full bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:brightness-110 transition-all"
               >
-                Search
+                {t('searchBtn')}
               </button>
             </div>
           </form>
@@ -76,33 +75,32 @@ export const SearchHeader: React.FC<SearchHeaderProps> = ({ activeTabRoute }) =>
             <select
               value={countryFilter}
               onChange={(e) => setCountryFilter(e.target.value)}
-              aria-label="Country filter"
+              aria-label="Region"
               className="h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
             >
-              <option value="Global">Global</option>
+              <option value="Global">{t('globalRegion')}</option>
               <option value="Argentina">Argentina</option>
-              <option value="Spain">Spain</option>
-              <option value="Mexico">Mexico</option>
+              <option value="Spain">España</option>
+              <option value="Mexico">México</option>
               <option value="USA">USA</option>
             </select>
 
             <select
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              aria-label="Date filter"
+              aria-label="Date"
               className="h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
             >
-              <option value="Any time">Any time</option>
-              <option value="Past day">Past day</option>
-              <option value="Past week">Past week</option>
-              <option value="Past month">Past month</option>
+              <option value="Any time">{t('anyTime')}</option>
+              <option value="Past day">{t('pastDay')}</option>
+              <option value="Past week">{t('pastWeek')}</option>
+              <option value="Past month">{t('pastMonth')}</option>
             </select>
           </div>
         </div>
 
-        {/* Category Tabs */}
         <nav className="flex items-center gap-6 mt-3 overflow-x-auto no-scrollbar" aria-label="Search categories">
-          {SEARCH_TABS.map((tab) => {
+          {tabs.map((tab) => {
             const isActive = tab.route === activeTabRoute;
             return (
               <button

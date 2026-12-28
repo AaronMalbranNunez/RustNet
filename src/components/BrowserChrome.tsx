@@ -3,6 +3,7 @@ import { useBrowser } from '../context/BrowserContext';
 import type { LangCode } from '../types/rustnet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ShieldsPopover } from './ShieldsPopover';
+import { getDesktopBridge } from '../utils/desktopBridge';
 
 export const BrowserChrome: React.FC = () => {
   const {
@@ -15,9 +16,11 @@ export const BrowserChrome: React.FC = () => {
     goBack,
     goForward,
     reloadTab,
+    toggleReaderMode,
     submitOmnibox,
     lang,
     setLang,
+    t,
     isDark,
     toggleTheme,
     shields,
@@ -25,6 +28,7 @@ export const BrowserChrome: React.FC = () => {
     setShieldsOpen,
     currentBlockedCount,
     isDesktop,
+    showToast,
   } = useBrowser();
 
   const [omniboxValue, setOmniboxValue] = useState(activeTab.url);
@@ -43,13 +47,49 @@ export const BrowserChrome: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 w-full select-none">
-      {/* Row 1: Tab Strip */}
-      <div className="h-[38px] px-3 flex items-center gap-2 bg-light-surface-container-high dark:bg-dark-surface-container-lowest border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
-        {/* Window controls */}
-        <div className="flex items-center gap-1.5 px-1 shrink-0" aria-hidden="true">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-400/90 dark:bg-red-500/80" />
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400/90 dark:bg-amber-500/80" />
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/90 dark:bg-emerald-500/80" />
+      {/* Row 1: Tab Strip (draggable title bar region in desktop app) */}
+      <div className="h-[38px] px-3 flex items-center gap-2 bg-light-surface-container-high dark:bg-dark-surface-container-lowest border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 [-webkit-app-region:drag]">
+        {/* Window controls: Red = Close, Yellow = Minimize, Green = Maximize */}
+        <div className="group/win flex items-center gap-1.5 px-1 shrink-0 [-webkit-app-region:no-drag]">
+          <button
+            type="button"
+            onClick={() => {
+              const bridge = getDesktopBridge();
+              if (bridge) bridge.closeWindow();
+              else showToast(t('close'));
+            }}
+            aria-label={t('close')}
+            title={t('close')}
+            className="w-3 h-3 rounded-full bg-[#FF5F57] hover:brightness-95 border border-black/10 flex items-center justify-center cursor-pointer transition-all"
+          >
+            <span className="text-[9px] leading-none font-bold text-black/70 opacity-0 group-hover/win:opacity-100 select-none">×</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const bridge = getDesktopBridge();
+              if (bridge) bridge.minimizeWindow();
+              else showToast(t('minimizeWindow'));
+            }}
+            aria-label={t('minimizeWindow')}
+            title={t('minimizeWindow')}
+            className="w-3 h-3 rounded-full bg-[#FEBC2E] hover:brightness-95 border border-black/10 flex items-center justify-center cursor-pointer transition-all"
+          >
+            <span className="text-[9px] leading-none font-bold text-black/70 opacity-0 group-hover/win:opacity-100 select-none">−</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const bridge = getDesktopBridge();
+              if (bridge) bridge.maximizeWindow();
+              else showToast(t('maximizeWindow'));
+            }}
+            aria-label={t('maximizeWindow')}
+            title={t('maximizeWindow')}
+            className="w-3 h-3 rounded-full bg-[#28C840] hover:brightness-95 border border-black/10 flex items-center justify-center cursor-pointer transition-all"
+          >
+            <span className="text-[9px] leading-none font-bold text-black/70 opacity-0 group-hover/win:opacity-100 select-none">+</span>
+          </button>
         </div>
 
         {/* Tab list */}
@@ -73,7 +113,7 @@ export const BrowserChrome: React.FC = () => {
                     selectTab(tab.id);
                   }
                 }}
-                className={`group h-[33px] min-w-[132px] max-w-[216px] px-3 rounded-t-lg flex items-center gap-2 cursor-pointer transition-colors duration-[120ms] shrink-0 ${
+                className={`group h-[33px] min-w-[132px] max-w-[216px] px-3 rounded-t-lg flex items-center gap-2 cursor-pointer transition-colors duration-[120ms] shrink-0 [-webkit-app-region:no-drag] ${
                   isActive
                     ? `bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface ${activeBorder} shadow-sm`
                     : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/50 dark:hover:bg-dark-surface-container/40'
@@ -98,7 +138,7 @@ export const BrowserChrome: React.FC = () => {
                     e.stopPropagation();
                     closeTab(tab.id);
                   }}
-                  aria-label={`Close tab ${tab.title}`}
+                  aria-label={`${t('closeTabLabel')} ${tab.title}`}
                   className="w-4 h-4 rounded flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-highest transition-opacity shrink-0 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
@@ -110,9 +150,9 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={() => addNewTab()}
-            aria-label="Open new tab"
-            title="New Tab"
-            className="h-[28px] w-[28px] mb-0.5 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/60 dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer"
+            aria-label={t('openNewTabLabel')}
+            title={t('openNewTabLabel')}
+            className="h-[28px] w-[28px] mb-0.5 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/60 dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
           >
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
           </button>
@@ -122,11 +162,11 @@ export const BrowserChrome: React.FC = () => {
         <button
           type="button"
           onClick={() => addNewTab({ isPrivate: true, route: 'private' })}
-          title="Open Private Tab"
-          className="h-[26px] px-2.5 rounded-md inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-purple bg-brand-purple/10 hover:bg-brand-purple/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          title={t('openPrivateWindow')}
+          className="h-[26px] px-2.5 rounded-md inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-purple bg-brand-purple/10 hover:bg-brand-purple/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
         >
           <span className="material-symbols-outlined text-[14px]" aria-hidden="true">visibility_off</span>
-          <span className="hidden sm:inline">Private</span>
+          <span className="hidden sm:inline">{t('privateBtn')}</span>
         </button>
       </div>
 
@@ -138,8 +178,8 @@ export const BrowserChrome: React.FC = () => {
             type="button"
             onClick={goBack}
             disabled={!canGoBack}
-            aria-label="Back"
-            title="Back"
+            aria-label={t('back')}
+            title={t('back')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-default"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
@@ -148,8 +188,8 @@ export const BrowserChrome: React.FC = () => {
             type="button"
             onClick={goForward}
             disabled={!canGoForward}
-            aria-label="Forward"
-            title="Forward"
+            aria-label={t('forward')}
+            title={t('forward')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-35 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-default"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
@@ -157,8 +197,8 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={reloadTab}
-            aria-label="Reload"
-            title="Reload"
+            aria-label={t('reload')}
+            title={t('reload')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
@@ -166,8 +206,8 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('newtab')}
-            aria-label="Home"
-            title="New Tab Home"
+            aria-label={t('home')}
+            title={t('home')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">home</span>
@@ -191,8 +231,8 @@ export const BrowserChrome: React.FC = () => {
               type="text"
               value={omniboxValue}
               onChange={(e) => setOmniboxValue(e.target.value)}
-              aria-label="Address bar and search"
-              placeholder="Search RustNet, type !bang, or enter rustnet:// route..."
+              aria-label={t('omniboxPlaceholder')}
+              placeholder={t('omniboxPlaceholder')}
               className="w-full bg-transparent text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 dark:placeholder:text-dark-on-surface-variant/70 focus:outline-none min-w-0"
             />
           </div>
@@ -204,7 +244,7 @@ export const BrowserChrome: React.FC = () => {
           <select
             value={lang}
             onChange={(e) => setLang(e.target.value as LangCode)}
-            aria-label="Language"
+            aria-label={t('languageLabel')}
             className="hidden md:block h-8 px-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/50 dark:border-dark-outline-variant/70 text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
           >
             <option value="en">EN</option>
@@ -217,8 +257,8 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Light Mode' : 'Dark Mode'}
+            aria-label={isDark ? t('lightMode') : t('darkMode')}
+            title={isDark ? t('lightMode') : t('darkMode')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -229,11 +269,12 @@ export const BrowserChrome: React.FC = () => {
           {/* Reader Mode */}
           <button
             type="button"
-            onClick={() => navigate('reader', { articleId: activeTab.articleId || 'memory-safety' })}
-            aria-label="Reader Mode"
-            title="Reader Mode"
+            onClick={toggleReaderMode}
+            aria-label={activeTab.readerActive || activeTab.route === 'reader' ? t('exitReader') : t('readerMode')}
+            aria-pressed={Boolean(activeTab.readerActive || activeTab.route === 'reader')}
+            title={activeTab.readerActive || activeTab.route === 'reader' ? t('exitReader') : t('readerMode')}
             className={`hidden sm:flex w-8 h-8 rounded-md items-center justify-center transition-colors cursor-pointer ${
-              activeTab.route === 'reader'
+              activeTab.readerActive || activeTab.route === 'reader'
                 ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
                 : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
             }`}
@@ -245,8 +286,8 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('tools')}
-            aria-label="Power Tools"
-            title="Exclusive Power Tools"
+            aria-label={t('powerTools')}
+            title={t('powerTools')}
             className={`hidden sm:flex w-8 h-8 rounded-md items-center justify-center transition-colors cursor-pointer ${
               activeTab.route === 'tools'
                 ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
@@ -267,8 +308,8 @@ export const BrowserChrome: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('settings-privacy')}
-            aria-label="Settings"
-            title="Settings & Privacy"
+            aria-label={t('settings')}
+            title={t('settings')}
             className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
               activeTab.route.startsWith('settings-')
                 ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
@@ -287,7 +328,7 @@ export const BrowserChrome: React.FC = () => {
               className="h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold bg-brand-purple/15 text-brand-purple border border-brand-purple/40 hover:bg-brand-purple/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">visibility_off</span>
-              <span>Private Session</span>
+              <span>{t('privateSession')}</span>
             </button>
           ) : (
             <button
@@ -305,9 +346,9 @@ export const BrowserChrome: React.FC = () => {
                 {shields.siteEnabled ? 'verified_user' : 'gpp_bad'}
               </span>
               <span className="hidden lg:inline">
-                {shields.siteEnabled ? 'Shields Active · ' : 'Shields Off · '}
+                {shields.siteEnabled ? `${t('shieldsActive')} · ` : `${t('shieldsPaused')} · `}
               </span>
-              <span>{shields.siteEnabled ? `${currentBlockedCount} blocked` : '0 blocked'}</span>
+              <span>{shields.siteEnabled ? `${currentBlockedCount} ${t('blockedLabel')}` : `0 ${t('blockedLabel')}`}</span>
             </button>
           )}
         </div>

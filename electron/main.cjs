@@ -25,7 +25,7 @@ const TRACKER_PATTERNS = [
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, blocked: number, shieldsEnabled: boolean, url: string }>} */
+/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, blocked: number, shieldsEnabled: boolean, url: string, readerActive: boolean }>} */
 const tabViews = new Map();
 let activeTabId = null;
 let overlayOpen = false;
@@ -187,6 +187,7 @@ function getOrCreateTabView(tabId, isPrivate) {
     blocked: 0,
     shieldsEnabled: true,
     url: '',
+    readerActive: false,
   };
 
   tabViews.set(tabId, entry);
@@ -206,6 +207,7 @@ function getOrCreateTabView(tabId, isPrivate) {
       canGoForward: wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward(),
       loading: wc.isLoading(),
       blocked: entry.blocked,
+      readerActive: entry.readerActive,
     });
   };
 
@@ -216,6 +218,7 @@ function getOrCreateTabView(tabId, isPrivate) {
   wc.on('did-navigate', (_event, url) => {
     entry.url = url;
     entry.blocked = 0;
+    entry.readerActive = false;
     emitNavState();
   });
   wc.on('did-navigate-in-page', emitNavState);
@@ -243,7 +246,7 @@ function createWindow() {
     minHeight: 620,
     title: 'RustNet Browser',
     backgroundColor: '#0B0E17',
-    autoHideMenuBar: true,
+    frame: false,
     icon: path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -261,6 +264,9 @@ function createWindow() {
   }
 
   mainWindow.on('resize', layoutActiveView);
+  mainWindow.on('maximize', layoutActiveView);
+  mainWindow.on('unmaximize', layoutActiveView);
+  mainWindow.on('restore', layoutActiveView);
   mainWindow.on('closed', () => {
     tabViews.clear();
     mainWindow = null;
@@ -343,6 +349,277 @@ ipcMain.on('rustnet:set-shields', (_event, { tabId, enabled }) => {
   const entry = tabViews.get(tabId);
   if (entry) {
     entry.shieldsEnabled = Boolean(enabled);
+  }
+});
+
+// Window control IPC handlers (frameless custom chrome)
+ipcMain.on('rustnet:window-minimize', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.minimize();
+  }
+});
+
+ipcMain.on('rustnet:window-maximize', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+  } else {
+    mainWindow.maximize();
+  }
+});
+
+ipcMain.on('rustnet:window-close', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.close();
+  }
+});
+
+// Real in-page Reader Mode injected safely via DOM text nodes (no raw innerHTML)
+ipcMain.handle('rustnet:toggle-reader', async (_event, { tabId, isDark, labels }) => {
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) {
+    return { ok: false, active: false, reason: labels?.noContentLabel || 'No readable article detected' };
+  }
+
+  const safeConfig = JSON.stringify({
+    isDark: Boolean(isDark),
+    exitLabel: String(labels?.exitLabel || 'Exit Reader Mode'),
+    minReadLabel: String(labels?.minReadLabel || 'min read'),
+    noContentLabel: String(labels?.noContentLabel || 'No readable article detected on this page'),
+  });
+
+  const script = `(() => {
+    const cfg = ${safeConfig};
+    const OVERLAY_ID = 'rustnet-reader-overlay';
+    const existing = document.getElementById(OVERLAY_ID);
+    const cleanup = () => {
+      const el = document.getElementById(OVERLAY_ID);
+      if (el) el.remove();
+      if (window.__rustnetPrevOverflow !== undefined) {
+        document.documentElement.style.overflow = window.__rustnetPrevOverflow;
+        delete window.__rustnetPrevOverflow;
+      }
+      if (window.__rustnetReaderEsc) {
+        window.removeEventListener('keydown', window.__rustnetReaderEsc);
+        delete window.__rustnetReaderEsc;
+      }
+      document.title = document.title;
+    };
+
+    if (existing) {
+      cleanup();
+      return { ok: true, active: false };
+    }
+
+    const skipSelector = 'nav, header, footer, aside, script, style, noscript, svg, form, button, [role="navigation"], [role="banner"], [role="contentinfo"], .sidebar, .comments, .ad, .ads, .advertisement';
+    const rootCandidates = [
+      document.querySelector('article'),
+      document.querySelector('[role="main"]'),
+      document.querySelector('main'),
+      document.querySelector('.post-content'),
+      document.querySelector('.article-body'),
+      document.querySelector('.entry-content'),
+      document.querySelector('#content'),
+      document.body,
+    ].filter(Boolean);
+
+    const root = rootCandidates.find((el) => (el.innerText || '').trim().length > 240) || document.body;
+    const h1El = root.querySelector('h1') || document.querySelector('h1');
+    const headingText = (h1El && h1El.innerText ? h1El.innerText.trim() : '') || document.title || location.hostname;
+
+    const blocks = [];
+    const seen = new Set();
+    let wordCount = headingText.split(/\\s+/).filter(Boolean).length;
+
+    const nodes = root.querySelectorAll('h2, h3, h4, p, li, blockquote, pre');
+    for (const node of nodes) {
+      if (node.closest(skipSelector)) continue;
+      if (node.offsetParent === null && getComputedStyle(node).position !== 'fixed') continue;
+      const tag = node.tagName.toLowerCase();
+      const text = (node.innerText || '').trim();
+      if (!text) continue;
+      if (tag === 'p' && text.length < 30) continue;
+      if (tag === 'li' && text.length < 20) continue;
+      if ((tag === 'h2' || tag === 'h3' || tag === 'h4') && text === headingText) continue;
+      if (seen.has(text)) continue;
+      seen.add(text);
+      blocks.push({ tag, text });
+      wordCount += text.split(/\\s+/).filter(Boolean).length;
+      if (blocks.length >= 250) break;
+    }
+
+    if (blocks.length < 2 || wordCount < 35) {
+      return { ok: false, active: false, reason: cfg.noContentLabel };
+    }
+
+    const minutes = Math.max(1, Math.round(wordCount / 200));
+    const palette = cfg.isDark
+      ? { bg: '#0F131D', surface: '#151B2B', text: '#E8ECF4', muted: '#9AA5B8', border: 'rgba(255,255,255,0.12)', accent: '#60A5FA', btnBg: '#3B82F6', btnText: '#FFFFFF' }
+      : { bg: '#FAF7F2', surface: '#F3EFE6', text: '#1E2430', muted: '#5A6475', border: 'rgba(0,0,0,0.12)', accent: '#1D4ED8', btnBg: '#1D4ED8', btnText: '#FFFFFF' };
+
+    window.__rustnetPrevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+
+    const overlay = document.createElement('div');
+    overlay.id = OVERLAY_ID;
+    Object.assign(overlay.style, {
+      position: 'fixed',
+      inset: '0',
+      zIndex: '2147483647',
+      backgroundColor: palette.bg,
+      color: palette.text,
+      overflowY: 'auto',
+      fontFamily: 'Georgia, "Times New Roman", serif',
+      WebkitFontSmoothing: 'antialiased',
+    });
+
+    const bar = document.createElement('div');
+    Object.assign(bar.style, {
+      position: 'sticky',
+      top: '0',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '12px',
+      padding: '12px 24px',
+      backgroundColor: palette.surface,
+      borderBottom: '1px solid ' + palette.border,
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      zIndex: '2',
+    });
+
+    const meta = document.createElement('div');
+    Object.assign(meta.style, {
+      fontSize: '13px',
+      color: palette.muted,
+      fontWeight: '500',
+    });
+    meta.textContent = location.hostname.replace(/^www\\./, '') + ' · ' + minutes + ' ' + cfg.minReadLabel;
+
+    const actions = document.createElement('div');
+    Object.assign(actions.style, { display: 'flex', alignItems: 'center', gap: '8px' });
+
+    let fontSize = 19;
+    const articleWrap = document.createElement('article');
+    Object.assign(articleWrap.style, {
+      maxWidth: '720px',
+      margin: '0 auto',
+      padding: '48px 24px 96px',
+      fontSize: fontSize + 'px',
+      lineHeight: '1.78',
+    });
+
+    const makeBtn = (label, primary) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      Object.assign(b.style, {
+        height: '32px',
+        padding: primary ? '0 14px' : '0 10px',
+        borderRadius: '8px',
+        border: primary ? 'none' : '1px solid ' + palette.border,
+        backgroundColor: primary ? palette.btnBg : 'transparent',
+        color: primary ? palette.btnText : palette.text,
+        fontSize: '12px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      });
+      return b;
+    };
+
+    const btnDec = makeBtn('A-', false);
+    btnDec.onclick = () => {
+      fontSize = Math.max(15, fontSize - 2);
+      articleWrap.style.fontSize = fontSize + 'px';
+    };
+    const btnInc = makeBtn('A+', false);
+    btnInc.onclick = () => {
+      fontSize = Math.min(28, fontSize + 2);
+      articleWrap.style.fontSize = fontSize + 'px';
+    };
+    const btnExit = makeBtn(cfg.exitLabel, true);
+    btnExit.onclick = () => cleanup();
+
+    actions.appendChild(btnDec);
+    actions.appendChild(btnInc);
+    actions.appendChild(btnExit);
+    bar.appendChild(meta);
+    bar.appendChild(actions);
+
+    const h1 = document.createElement('h1');
+    h1.textContent = headingText;
+    Object.assign(h1.style, {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: 'clamp(28px, 4vw, 38px)',
+      lineHeight: '1.2',
+      fontWeight: '700',
+      letterSpacing: '-0.02em',
+      margin: '0 0 28px',
+      color: palette.text,
+    });
+    articleWrap.appendChild(h1);
+
+    for (const block of blocks) {
+      const el = document.createElement(block.tag === 'li' ? 'p' : block.tag);
+      el.textContent = block.tag === 'li' ? '• ' + block.text : block.text;
+      if (block.tag === 'h2' || block.tag === 'h3' || block.tag === 'h4') {
+        Object.assign(el.style, {
+          fontFamily: 'system-ui, -apple-system, sans-serif',
+          fontWeight: '700',
+          lineHeight: '1.35',
+          margin: '32px 0 12px',
+          fontSize: block.tag === 'h2' ? '1.3em' : '1.12em',
+        });
+      } else if (block.tag === 'blockquote') {
+        Object.assign(el.style, {
+          borderLeft: '3px solid ' + palette.accent,
+          paddingLeft: '18px',
+          margin: '20px 0',
+          color: palette.muted,
+          fontStyle: 'italic',
+        });
+      } else if (block.tag === 'pre') {
+        Object.assign(el.style, {
+          backgroundColor: palette.surface,
+          border: '1px solid ' + palette.border,
+          borderRadius: '10px',
+          padding: '16px',
+          overflowX: 'auto',
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontSize: '0.82em',
+          lineHeight: '1.5',
+          margin: '20px 0',
+        });
+      } else {
+        Object.assign(el.style, {
+          margin: '0 0 18px',
+        });
+      }
+      articleWrap.appendChild(el);
+    }
+
+    overlay.appendChild(bar);
+    overlay.appendChild(articleWrap);
+    document.body.appendChild(overlay);
+
+    window.__rustnetReaderEsc = (ev) => {
+      if (ev.key === 'Escape') cleanup();
+    };
+    window.addEventListener('keydown', window.__rustnetReaderEsc);
+
+    return { ok: true, active: true };
+  })();`;
+
+  try {
+    const result = await entry.view.webContents.executeJavaScript(script, true);
+    if (result && result.ok) {
+      entry.readerActive = Boolean(result.active);
+      sendToRenderer('rustnet:tab-updated', { tabId, readerActive: entry.readerActive });
+      return result;
+    }
+    return result || { ok: false, active: false, reason: labels?.noContentLabel };
+  } catch {
+    return { ok: false, active: false, reason: labels?.noContentLabel };
   }
 });
 

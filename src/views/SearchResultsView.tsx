@@ -12,7 +12,7 @@ import {
 } from '../utils/webSearch';
 
 export const SearchResultsView: React.FC = () => {
-  const { activeTab, navigate, privacy, showToast, currentBlockedCount, lang } = useBrowser();
+  const { activeTab, navigate, privacy, showToast, currentBlockedCount, lang, t } = useBrowser();
   const q = (activeTab.query || 'rust programming language').trim();
 
   const [liveResults, setLiveResults] = useState<LiveSearchResult[]>([]);
@@ -100,11 +100,11 @@ export const SearchResultsView: React.FC = () => {
           <span className="tabular-nums">
             {loadingLive ? (
               <>
-                Searching live web for <strong className="text-light-on-surface dark:text-dark-on-surface">{q}</strong>…
+                {t('searchingLive')} <strong className="text-light-on-surface dark:text-dark-on-surface">{q}</strong>…
               </>
             ) : (
               <>
-                Showing {totalCount} results for{' '}
+                {t('showingResults')} ({totalCount}):{' '}
                 <strong className="text-light-on-surface dark:text-dark-on-surface">{q}</strong>
               </>
             )}
@@ -113,7 +113,7 @@ export const SearchResultsView: React.FC = () => {
             <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">
               verified_user
             </span>
-            {currentBlockedCount} trackers stripped before render
+            {currentBlockedCount} {t('trackersStripped')}
           </span>
         </div>
 
@@ -162,7 +162,7 @@ export const SearchResultsView: React.FC = () => {
                     className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-110 transition-all"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
-                    {primarySite ? `Open ${primarySite.name}` : 'Open Website'}
+                    {primarySite ? primarySite.name : t('openWebsite')}
                   </a>
                   {primarySite?.id === 'youtube' && (
                     <button
@@ -171,15 +171,15 @@ export const SearchResultsView: React.FC = () => {
                       className="h-9 px-4 rounded-lg bg-brand-pink/12 text-brand-pink border border-brand-pink/30 text-[13px] font-semibold inline-flex items-center gap-1.5 hover:bg-brand-pink/20 transition-colors cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[16px]" aria-hidden="true">play_circle</span>
-                      Video Search Hub
+                      {t('videoSearchHub')}
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => showToast(`Copied link: ${siteSearchUrl || safeDirectHref}`)}
+                    onClick={() => showToast(`${t('copyUrl')}: ${siteSearchUrl || safeDirectHref}`)}
                     className="h-9 px-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface cursor-pointer"
                   >
-                    Copy URL
+                    {t('copyUrl')}
                   </button>
                 </div>
               </article>
@@ -257,7 +257,7 @@ export const SearchResultsView: React.FC = () => {
                       className="inline-flex items-center gap-1 font-medium text-light-primary dark:text-electric-blue hover:underline cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_stories</span>
-                      Open in Reader Mode
+                      {t('openInReader')}
                     </button>
                     {safeUrl && (
                       <a
@@ -267,16 +267,16 @@ export const SearchResultsView: React.FC = () => {
                         className="inline-flex items-center gap-1 font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface"
                       >
                         <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
-                        Open site
+                        {t('openSite')}
                       </a>
                     )}
                     <button
                       type="button"
-                      onClick={() => showToast(`Copied clean URL: ${item.url}`)}
+                      onClick={() => showToast(`${t('copyLink')}: ${item.url}`)}
                       className="inline-flex items-center gap-1 font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[14px]" aria-hidden="true">link</span>
-                      Copy link
+                      {t('copyLink')}
                     </button>
                   </div>
                 </article>
@@ -286,7 +286,7 @@ export const SearchResultsView: React.FC = () => {
             {/* Always offer wider web search */}
             <div className="p-4 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container-low/80 border border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Need broader web results for <strong className="text-light-on-surface dark:text-dark-on-surface">{q}</strong>?
+                {t('needBroaderResults')} <strong className="text-light-on-surface dark:text-dark-on-surface">{q}</strong>?
               </span>
               <div className="flex flex-wrap gap-2">
                 <a
@@ -305,7 +305,7 @@ export const SearchResultsView: React.FC = () => {
                   className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-110 transition-all"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
-                  Search on Google
+                  {t('searchOnGoogle')}
                 </a>
               </div>
             </div>
@@ -322,7 +322,7 @@ export const SearchResultsView: React.FC = () => {
                         <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">
                           bolt
                         </span>
-                        Quick Launch
+                        {t('quickLaunch')}
                       </div>
                       <h2 className="text-[22px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
                         {primarySite.name}
@@ -348,7 +348,7 @@ export const SearchResultsView: React.FC = () => {
                       className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-110 transition-all"
                     >
                       <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
-                      Open {primarySite.name}
+                      {primarySite.name}
                     </a>
                     {primarySite.id === 'youtube' && (
                       <a
@@ -357,7 +357,7 @@ export const SearchResultsView: React.FC = () => {
                         rel="noopener noreferrer"
                         className="h-9 px-4 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface inline-flex items-center gap-1"
                       >
-                        Trending
+                        {t('trending')}
                       </a>
                     )}
                   </div>
@@ -370,7 +370,7 @@ export const SearchResultsView: React.FC = () => {
                         <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">
                           bolt
                         </span>
-                        Instant Answer
+                        {t('instantAnswer')}
                       </div>
                       <h2 className="text-[22px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
                         Rust Language
@@ -390,19 +390,19 @@ export const SearchResultsView: React.FC = () => {
 
                   <dl className="grid grid-cols-2 gap-3 pt-2 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60 text-[12px]">
                     <div>
-                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Latest Stable</dt>
+                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('stableRelease')}</dt>
                       <dd className="font-mono font-semibold text-light-on-surface dark:text-dark-on-surface mt-0.5 tabular-nums">1.84.0</dd>
                     </div>
                     <div>
-                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">License</dt>
+                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('licenseLabel')}</dt>
                       <dd className="font-medium text-light-on-surface dark:text-dark-on-surface mt-0.5">MIT / Apache-2.0</dd>
                     </div>
                     <div>
-                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Designed By</dt>
+                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('designedBy')}</dt>
                       <dd className="font-medium text-light-on-surface dark:text-dark-on-surface mt-0.5">Graydon Hoare</dd>
                     </div>
                     <div>
-                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Package Tool</dt>
+                      <dt className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{t('packageTool')}</dt>
                       <dd className="font-mono font-semibold text-light-on-surface dark:text-dark-on-surface mt-0.5">Cargo</dd>
                     </div>
                   </dl>
@@ -413,7 +413,7 @@ export const SearchResultsView: React.FC = () => {
                       onClick={() => navigate('reader', { articleId: 'memory-safety' })}
                       className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer"
                     >
-                      Read Documentation
+                      {t('readDocs')}
                     </button>
                     <a
                       href="https://play.rust-lang.org/"
@@ -421,7 +421,7 @@ export const SearchResultsView: React.FC = () => {
                       rel="noopener noreferrer"
                       className="h-9 px-4 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue transition-colors inline-flex items-center gap-1"
                     >
-                      Rust Playground
+                      {t('rustPlayground')}
                       <span className="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
                     </a>
                   </div>
@@ -436,7 +436,7 @@ export const SearchResultsView: React.FC = () => {
                           <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">
                             public
                           </span>
-                          Wikipedia Summary
+                          {t('wikiSummary')}
                         </div>
                         <h2 className="text-[20px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
                           {topWiki.title}
@@ -452,7 +452,7 @@ export const SearchResultsView: React.FC = () => {
                         className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-110 transition-all"
                       >
                         <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
-                        Read on Wikipedia
+                        {t('readOnWiki')}
                       </a>
                     </div>
                   );
@@ -460,13 +460,13 @@ export const SearchResultsView: React.FC = () => {
               ) : null
             ) : (
               <div className="p-5 rounded-xl bg-light-surface-container-lowest/70 dark:bg-dark-surface-container/60 border border-light-outline-variant/50 dark:border-dark-outline-variant/60 text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Instant Answers are turned off in Privacy Settings.{' '}
+                {t('instantOffMsg')}{' '}
                 <button
                   type="button"
                   onClick={() => navigate('settings-privacy')}
                   className="text-light-primary dark:text-electric-blue hover:underline font-medium cursor-pointer"
                 >
-                  Enable
+                  {t('enableBtn')}
                 </button>
               </div>
             )}
@@ -474,14 +474,14 @@ export const SearchResultsView: React.FC = () => {
             {/* Quick tip */}
             <div className="p-4 rounded-xl bg-light-surface-container-low/80 dark:bg-dark-surface-container-low/80 border border-light-outline-variant/40 dark:border-dark-outline-variant/50 flex items-center justify-between gap-3">
               <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Type <span className="font-mono font-semibold text-brand-purple">youtube.com</span> or paste a video link to open or play it directly.
+                <span className="font-mono font-semibold text-brand-purple">youtube.com</span> · {t('openWebsite')}
               </div>
               <button
                 type="button"
                 onClick={() => navigate('settings-bangs')}
                 className="text-[12px] font-semibold text-light-primary dark:text-electric-blue hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                All bangs
+                {t('allBangs')}
               </button>
             </div>
           </aside>

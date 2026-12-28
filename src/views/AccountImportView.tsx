@@ -7,7 +7,7 @@ import { BROWSER_IMPORT_DATA, PASSWORD_VAULT_ITEMS, RECOVERY_WORDS } from '../da
 type SourceBrowser = keyof typeof BROWSER_IMPORT_DATA;
 
 export const AccountImportView: React.FC = () => {
-  const { sync, toggleSync, showToast } = useBrowser();
+  const { sync, toggleSync, showToast, t } = useBrowser();
   const [source, setSource] = useState<SourceBrowser>('chrome');
   const [importChecks, setImportChecks] = useState({
     pw: true,
@@ -28,12 +28,12 @@ export const AccountImportView: React.FC = () => {
     if (importChecks.bm) parts.push(selectedData.bm);
     if (importChecks.af) parts.push(selectedData.af);
     if (parts.length === 0) {
-      showToast('Select at least one data category to import');
+      showToast(t('selectCategoryToast'));
       return;
     }
-    const msg = `Imported from ${selectedData.label}: ${parts.join(', ')}`;
+    const msg = `${t('importedFrom')} ${selectedData.label}: ${parts.join(', ')}`;
     setImportSuccess(msg);
-    showToast(`Imported data from ${selectedData.label} locally`);
+    showToast(`${t('importedFrom')} ${selectedData.label}`);
   };
 
   const toggleReveal = (id: string) => {
@@ -44,14 +44,14 @@ export const AccountImportView: React.FC = () => {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(secret).catch(() => {});
     }
-    showToast(`Copied vault password for ${domain}`);
+    showToast(`${t('copiedVaultToast')} ${domain}`);
   };
 
   return (
     <SettingsLayout
       activeRoute="settings-account"
-      title="Account & Browser Import"
-      subtitle="Zero-knowledge encrypted sync and local migration from other browsers."
+      title={t('accountTitle')}
+      subtitle={t('accountSubtitle')}
     >
       {/* Account & Sync Card */}
       <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-5">
@@ -78,16 +78,16 @@ export const AccountImportView: React.FC = () => {
             <span className="material-symbols-outlined text-[16px] text-brand-purple" aria-hidden="true">
               key
             </span>
-            Recovery Phrase
+            {t('recoveryPhrase')}
           </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {([
-            { key: 'passwords', label: 'Passwords & Passkeys', icon: 'vpn_key' },
-            { key: 'history', label: 'Encrypted History', icon: 'history' },
-            { key: 'bookmarks', label: 'Bookmarks & Reading List', icon: 'bookmarks' },
-            { key: 'openTabs', label: 'Open Tabs Across Devices', icon: 'tab' },
+            { key: 'passwords', label: t('syncPasswords'), icon: 'vpn_key' },
+            { key: 'history', label: t('syncHistory'), icon: 'history' },
+            { key: 'bookmarks', label: t('syncBookmarks'), icon: 'bookmarks' },
+            { key: 'openTabs', label: t('syncOpenTabs'), icon: 'tab' },
           ] as const).map((item) => (
             <div
               key={item.key}
@@ -104,7 +104,7 @@ export const AccountImportView: React.FC = () => {
               <ToggleSwitch
                 checked={sync[item.key]}
                 onChange={() => toggleSync(item.key)}
-                ariaLabel={`Sync ${item.label}`}
+                ariaLabel={`${t('syncPrefix')} ${item.label}`}
                 size="sm"
               />
             </div>
@@ -117,10 +117,10 @@ export const AccountImportView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-              Import from Another Browser
+              {t('importTitle')}
             </h2>
             <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Read directly from your local profile folder—never uploaded.
+              {t('importDesc')}
             </p>
           </div>
           <select
@@ -129,7 +129,7 @@ export const AccountImportView: React.FC = () => {
               setSource(e.target.value as SourceBrowser);
               setImportSuccess(null);
             }}
-            aria-label="Source browser"
+            aria-label={t('sourceBrowserLabel')}
             className="h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer self-start sm:self-auto"
           >
             <option value="chrome">Google Chrome</option>
@@ -141,10 +141,10 @@ export const AccountImportView: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {([
-            { key: 'pw', label: 'Passwords', count: selectedData.pw },
-            { key: 'hist', label: 'Browsing History', count: selectedData.hist },
-            { key: 'bm', label: 'Bookmarks', count: selectedData.bm },
-            { key: 'af', label: 'Autofill Profiles', count: selectedData.af },
+            { key: 'pw', label: t('importPasswords'), count: selectedData.pw },
+            { key: 'hist', label: t('importHistory'), count: selectedData.hist },
+            { key: 'bm', label: t('importBookmarks'), count: selectedData.bm },
+            { key: 'af', label: t('importAutofill'), count: selectedData.af },
           ] as const).map((item) => (
             <label
               key={item.key}
@@ -178,7 +178,7 @@ export const AccountImportView: React.FC = () => {
             </span>
           ) : (
             <span className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Source: {selectedData.label} local profile
+              {t('sourceProfilePrefix')} {selectedData.label} ({t('localProfileSuffix')})
             </span>
           )}
           <button
@@ -186,7 +186,7 @@ export const AccountImportView: React.FC = () => {
             onClick={handleImport}
             className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer"
           >
-            Import Selected Data
+            {t('importSelected')}
           </button>
         </div>
       </div>
@@ -195,10 +195,10 @@ export const AccountImportView: React.FC = () => {
       <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface">
-            Password Vault Preview
+            {t('vaultPreviewTitle')}
           </h2>
           <span className="text-[12px] font-mono text-light-shield-green dark:text-shield-green">
-            AES-256-GCM locked
+            {t('vaultLocked')}
           </span>
         </div>
 
@@ -222,7 +222,7 @@ export const AccountImportView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => toggleReveal(entry.id)}
-                    aria-label={revealed ? 'Hide password' : 'Reveal password'}
+                    aria-label={revealed ? t('hidePassword') : t('revealPassword')}
                     className="w-8 h-8 rounded-lg flex items-center justify-center bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
@@ -232,7 +232,7 @@ export const AccountImportView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleCopySecret(entry.domain, entry.secret)}
-                    aria-label={`Copy password for ${entry.domain}`}
+                    aria-label={`${t('copyPassword')} ${entry.domain}`}
                     className="w-8 h-8 rounded-lg flex items-center justify-center bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[17px]" aria-hidden="true">content_copy</span>
@@ -249,7 +249,7 @@ export const AccountImportView: React.FC = () => {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Recovery Phrase"
+          aria-label={t('recoveryPhrase')}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setRecoveryOpen(false)}
         >
@@ -260,16 +260,16 @@ export const AccountImportView: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-[19px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
-                  12-Word Vault Recovery Phrase
+                  {t('recoveryModalTitle')}
                 </h3>
                 <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                  Store offline. Only this phrase can decrypt your synced RustNet vault.
+                  {t('recoveryModalDesc')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRecoveryOpen(false)}
-                aria-label="Close modal"
+                aria-label={t('close')}
                 className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
@@ -297,18 +297,18 @@ export const AccountImportView: React.FC = () => {
                   if (navigator.clipboard?.writeText) {
                     navigator.clipboard.writeText(RECOVERY_WORDS.join(' ')).catch(() => {});
                   }
-                  showToast('Recovery phrase copied to clipboard');
+                  showToast(t('copiedRecoveryToast'));
                 }}
                 className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
               >
-                Copy Phrase
+                {t('copyPhrase')}
               </button>
               <button
                 type="button"
                 onClick={() => setRecoveryOpen(false)}
                 className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold cursor-pointer"
               >
-                Done
+                {t('done')}
               </button>
             </div>
           </div>

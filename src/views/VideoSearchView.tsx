@@ -8,15 +8,15 @@ import { buildYouTubeSearchUrl, extractYouTubeVideoId } from '../utils/webSearch
 
 type DurationFilter = 'all' | 'short' | 'medium' | 'long';
 
-const FILTERS: { id: DurationFilter; label: string }[] = [
-  { id: 'all', label: 'All lengths' },
-  { id: 'short', label: 'Under 10 min' },
-  { id: 'medium', label: '10–30 min' },
-  { id: 'long', label: '30+ min' },
+const FILTERS: { id: DurationFilter; labelKey: string }[] = [
+  { id: 'all', labelKey: 'allLengths' },
+  { id: 'short', labelKey: 'under10' },
+  { id: 'medium', labelKey: 'between1030' },
+  { id: 'long', labelKey: 'over30' },
 ];
 
 export const VideoSearchView: React.FC = () => {
-  const { activeTab } = useBrowser();
+  const { activeTab, t } = useBrowser();
   const [durationFilter, setDurationFilter] = useState<DurationFilter>('all');
   const [previewVideo, setPreviewVideo] = useState<VideoItem | null>(null);
   const [embedVideoId, setEmbedVideoId] = useState<string | null>(null);
@@ -104,11 +104,11 @@ export const VideoSearchView: React.FC = () => {
             <div className="min-w-0">
               <h2 className="text-[16px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface">
                 {isGenericQuery || queryVideoId
-                  ? 'YouTube Direct Access'
-                  : `YouTube results for "${query}"`}
+                  ? t('ytDirectTitle')
+                  : `YouTube: "${query}"`}
               </h2>
               <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                Open YouTube in a real tab, or paste any YouTube video URL to play it right here with privacy-enhanced mode.
+                {t('ytDirectDesc')}
               </p>
             </div>
           </div>
@@ -119,8 +119,8 @@ export const VideoSearchView: React.FC = () => {
                 type="text"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste youtube.com/watch?v=... link"
-                aria-label="Paste YouTube video link"
+                placeholder={t('ytPastePlaceholder')}
+                aria-label={t('ytPastePlaceholder')}
                 className="h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-mono text-light-on-surface dark:text-dark-on-surface w-full sm:w-56 focus:outline-none focus:border-brand-pink"
               />
               <button
@@ -128,7 +128,7 @@ export const VideoSearchView: React.FC = () => {
                 disabled={!extractYouTubeVideoId(urlInput)}
                 className="h-9 px-3 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface disabled:opacity-40 cursor-pointer disabled:cursor-default whitespace-nowrap"
               >
-                Play
+                {t('playBtn')}
               </button>
             </form>
 
@@ -139,7 +139,7 @@ export const VideoSearchView: React.FC = () => {
               className="h-9 px-4 rounded-lg bg-brand-pink text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-110 transition-all whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
-              {isGenericQuery || queryVideoId ? 'Open YouTube' : 'Open on YouTube'}
+              {isGenericQuery || queryVideoId ? t('openYouTube') : t('openOnYouTube')}
             </a>
           </div>
         </section>
@@ -160,13 +160,13 @@ export const VideoSearchView: React.FC = () => {
                       : 'bg-light-surface-container-lowest/80 dark:bg-dark-surface-container/75 border border-light-outline-variant/60 dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
                   }`}
                 >
-                  {f.label}
+                  {t(f.labelKey)}
                 </button>
               );
             })}
           </div>
           <span className="text-[12px] text-light-shield-green dark:text-shield-green font-medium tabular-nums">
-            {filteredVideos.length} curated videos · Ad-free privacy proxy
+            {filteredVideos.length} {t('curatedVideos')}
           </span>
         </div>
 
@@ -244,7 +244,7 @@ export const VideoSearchView: React.FC = () => {
             <div className="p-4 flex flex-wrap items-center justify-between gap-3">
               <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-light-shield-green dark:text-shield-green">
                 <span className="material-symbols-outlined text-[15px] icon-filled" aria-hidden="true">verified_user</span>
-                Playing via youtube-nocookie.com
+                {t('playingNocookie')}
               </span>
               <div className="flex items-center gap-2">
                 <a
@@ -254,14 +254,14 @@ export const VideoSearchView: React.FC = () => {
                   className="h-9 px-4 rounded-lg bg-brand-pink text-white text-[13px] font-semibold inline-flex items-center gap-1.5"
                 >
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
-                  Watch on YouTube
+                  {t('watchOnYouTube')}
                 </a>
                 <button
                   type="button"
                   onClick={() => setEmbedVideoId(null)}
                   className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
                 >
-                  Close
+                  {t('close')}
                 </button>
               </div>
             </div>
@@ -304,13 +304,13 @@ export const VideoSearchView: React.FC = () => {
                   <span className="material-symbols-outlined text-[20px] icon-filled" aria-hidden="true">
                     play_arrow
                   </span>
-                  Find &amp; Watch on YouTube
+                  {t('findOnYouTube')}
                 </a>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewVideo(null)}
-                aria-label="Close preview"
+                aria-label={t('close')}
                 className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
@@ -339,14 +339,14 @@ export const VideoSearchView: React.FC = () => {
                   className="h-9 px-4 rounded-lg bg-brand-pink text-white text-[13px] font-semibold inline-flex items-center gap-1.5"
                 >
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
-                  Open on YouTube
+                  {t('openOnYouTube')}
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewVideo(null)}
                   className="h-9 px-5 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold cursor-pointer"
                 >
-                  Close
+                  {t('close')}
                 </button>
               </div>
             </div>

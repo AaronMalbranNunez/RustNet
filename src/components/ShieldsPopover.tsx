@@ -12,6 +12,7 @@ export const ShieldsPopover: React.FC = () => {
     activeDomain,
     navigate,
     currentBlockedCount,
+    t,
   } = useBrowser();
 
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +48,7 @@ export const ShieldsPopover: React.FC = () => {
     <div
       ref={panelRef}
       role="dialog"
-      aria-label="RustNet Shields Status"
+      aria-label={t('shieldsUp')}
       className="fixed top-[92px] right-4 z-50 w-[336px] max-w-[calc(100vw-2rem)] bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)] overflow-hidden"
     >
       {/* Master Header */}
@@ -66,7 +67,7 @@ export const ShieldsPopover: React.FC = () => {
           </div>
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface leading-tight truncate">
-              {isUp ? 'Shields are UP' : 'Shields are DOWN'}
+              {isUp ? t('shieldsUp') : t('shieldsDown')}
             </h2>
             <p className="text-[12px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
               {activeDomain}
@@ -76,7 +77,7 @@ export const ShieldsPopover: React.FC = () => {
         <ToggleSwitch
           checked={isUp}
           onChange={() => toggleShieldField('siteEnabled')}
-          ariaLabel="Toggle Shields for this site"
+          ariaLabel={t('shieldsActive')}
           variant="shield"
           size="md"
         />
@@ -89,7 +90,7 @@ export const ShieldsPopover: React.FC = () => {
             {trackersCount}
           </div>
           <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Trackers
+            {t('trackers')}
           </div>
         </div>
         <div className="py-3 px-2 text-center">
@@ -97,7 +98,7 @@ export const ShieldsPopover: React.FC = () => {
             {scriptsCount}
           </div>
           <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Scripts
+            {t('scripts')}
           </div>
         </div>
         <div className="py-3 px-2 text-center">
@@ -105,7 +106,7 @@ export const ShieldsPopover: React.FC = () => {
             {fpCount}
           </div>
           <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-            Fingerprints
+            {t('fingerprints')}
           </div>
         </div>
       </div>
@@ -118,14 +119,14 @@ export const ShieldsPopover: React.FC = () => {
               block
             </span>
             <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface truncate">
-              Block Trackers &amp; Ads
+              {t('blockTrackersAds')}
             </span>
           </div>
           <ToggleSwitch
             checked={shields.blockTrackers}
             disabled={!isUp}
             onChange={() => toggleShieldField('blockTrackers')}
-            ariaLabel="Block Trackers and Ads"
+            ariaLabel={t('blockTrackersAds')}
             variant="shield"
             size="sm"
           />
@@ -137,14 +138,14 @@ export const ShieldsPopover: React.FC = () => {
               lock
             </span>
             <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface truncate">
-              Upgrade Connections to HTTPS
+              {t('upgradeHttps')}
             </span>
           </div>
           <ToggleSwitch
             checked={shields.httpsUpgrade}
             disabled={!isUp}
             onChange={() => toggleShieldField('httpsUpgrade')}
-            ariaLabel="Upgrade Connections to HTTPS"
+            ariaLabel={t('upgradeHttps')}
             variant="shield"
             size="sm"
           />
@@ -156,14 +157,14 @@ export const ShieldsPopover: React.FC = () => {
               fingerprint
             </span>
             <span className="text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface truncate">
-              Block Fingerprinting
+              {t('blockFingerprinting')}
             </span>
           </div>
           <ToggleSwitch
             checked={shields.blockFingerprinting}
             disabled={!isUp}
             onChange={() => toggleShieldField('blockFingerprinting')}
-            ariaLabel="Block Fingerprinting"
+            ariaLabel={t('blockFingerprinting')}
             variant="shield"
             size="sm"
           />
@@ -173,7 +174,7 @@ export const ShieldsPopover: React.FC = () => {
       {/* Recently Blocked Domains */}
       <div className="px-4 py-3 space-y-2 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          Recently Blocked
+          {t('recentlyBlocked')}
         </div>
         <div className="space-y-1.5">
           {BLOCKED_DOMAINS.map((domain) => (
@@ -189,7 +190,7 @@ export const ShieldsPopover: React.FC = () => {
                     : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant'
                 }`}
               >
-                {isUp && shields.blockTrackers ? 'Blocked' : 'Allowed'}
+                {isUp && shields.blockTrackers ? t('blockedBadge') : t('allowedBadge')}
               </span>
             </div>
           ))}
@@ -207,7 +208,7 @@ export const ShieldsPopover: React.FC = () => {
           className="inline-flex items-center gap-1.5 text-[12px] font-medium text-light-primary dark:text-electric-blue hover:underline cursor-pointer"
         >
           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">settings</span>
-          Global Privacy Settings
+          {t('globalPrivacySettings')}
         </button>
         <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
           v1.8
