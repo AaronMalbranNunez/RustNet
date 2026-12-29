@@ -12,6 +12,7 @@ import {
 import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
 import { getDesktopBridge, isDesktopBrowser } from '../utils/desktopBridge';
 import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
+import { evaluateSiteSafety, type SiteSafetyResult } from '../utils/siteSafety';
 import type { AuditViewportPreset, SiteAuditReport } from '../types/audit';
 import type {
   BangItem,
@@ -61,6 +62,15 @@ interface BrowserContextValue {
   submitOmnibox: (raw: string) => void;
   shieldsOpen: boolean;
   setShieldsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  safetyOpen: boolean;
+  setSafetyOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  siteSafety: SiteSafetyResult;
+  siteSafetyEnabled: boolean;
+  tabSwitcherOpen: boolean;
+  setTabSwitcherOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  mobileMenuOpen: boolean;
+  setMobileMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  closeTabsByGroup: (isPrivate: boolean) => void;
   shields: ShieldsState;
   toggleShieldField: (field: keyof Pick<ShieldsState, 'siteEnabled' | 'blockTrackers' | 'httpsUpgrade' | 'blockFingerprinting'>) => void;
   privacy: PrivacySettings;
@@ -75,6 +85,8 @@ interface BrowserContextValue {
   bookmarks: BookmarkItem[];
   addBookmark: (bm: Omit<BookmarkItem, 'id'>) => void;
   deleteBookmark: (id: string) => void;
+  isCurrentBookmarked: boolean;
+  toggleCurrentBookmark: () => void;
   readingList: ReadingListItem[];
   saveToReadingList: (item: Omit<ReadingListItem, 'id'>) => void;
   removeReadingItem: (id: string) => void;
@@ -86,6 +98,9 @@ interface BrowserContextValue {
   cancelDownload: (id: string) => void;
   clearDownloads: () => void;
   showDownloadInFolder: (dl: DownloadItem) => void;
+  openDownloadFile: (dl: DownloadItem) => void;
+  retryDownload: (dl: DownloadItem) => void;
+  startTurboDownload: (url: string, filename?: string) => Promise<{ ok: boolean; error?: string }>;
   openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
   removeHistoryItem: (id: string) => void;
@@ -248,10 +263,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
   const [shieldsOpen, setShieldsOpen] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [downloadsIndicatorVisible, setDownloadsIndicatorVisible] = useState(false);
   const dlAutoCloseRef = React.useRef<number | null>(null);
   const dlAutoHideRef = React.useRef<number | null>(null);
+  const dlSpeedTrackerRef = React.useRef<Map<string, { mb: number; ts: number; speed: number }>>(new Map());
   const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => {
     const saved = readJson<Partial<PrivacySettings>>('rustnet_privacy', DEFAULT_PRIVACY);
@@ -273,7 +292,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() => readJson('rustnet_reading_list', INITIAL_READING_LIST));
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => (getDesktopBridge() ? [] : INITIAL_DOWNLOADS));
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
-  const [extensions, setExtensions] = useState<ExtensionItem[]>(() => readJson('rustnet_extensions', INITIAL_EXTENSIONS));
+  const [extensions, setExtensions] = useState<ExtensionItem[]>(() => {
+    const saved = readJson<ExtensionItem[]>('rustnet_extensions', INITIAL_EXTENSIONS);
+    const existingIds = new Set(saved.map((e) => e.id));
+    const missingBuiltins = INITIAL_EXTENSIONS.filter((e) => !existingIds.has(e.id));
+    return missingBuiltins.length > 0 ? [...missingBuiltins, ...saved] : saved;
+  });
   const [devMode, setDevMode] = useState(false);
 
   const [countryFilter, setCountryFilter] = useState('Global');
@@ -414,6 +438,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const selectTab = useCallback((id: string) => {
     setActiveTabId(id);
     setShieldsOpen(false);
+    setSafetyOpen(false);
   }, []);
 
   const addNewTab = useCallback((options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => {
@@ -424,6 +449,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setTabs((prev) => [...prev, tab]);
     setActiveTabId(id);
     setShieldsOpen(false);
+    setSafetyOpen(false);
   }, []);
 
   const isDesktop = isDesktopBrowser();
@@ -449,6 +475,24 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [activeTabId]
   );
 
+  const closeTabsByGroup = useCallback((isPrivate: boolean) => {
+    setTabs((prev) => {
+      const closing = prev.filter((t) => Boolean(t.isPrivate) === isPrivate);
+      const bridge = getDesktopBridge();
+      closing.forEach((t) => bridge?.closeTab(t.id));
+      const remaining = prev.filter((t) => Boolean(t.isPrivate) !== isPrivate);
+      if (remaining.length === 0) {
+        const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
+        setActiveTabId(fresh.id);
+        return [fresh];
+      }
+      if (!remaining.some((t) => t.id === activeTabId)) {
+        setActiveTabId(remaining[0].id);
+      }
+      return remaining;
+    });
+  }, [activeTabId]);
+
   // Sync Electron WebContentsView visibility with active tab & overlays
   const prevTabRouteRef = React.useRef<{ id: string; route: RouteId }>({ id: activeTab.id, route: activeTab.route });
   useEffect(() => {
@@ -469,8 +513,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
-    bridge.setOverlayOpen(shieldsOpen || downloadsOpen);
-  }, [shieldsOpen, downloadsOpen]);
+    bridge.setOverlayOpen(shieldsOpen || safetyOpen || downloadsOpen || tabSwitcherOpen || mobileMenuOpen);
+  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen]);
 
   const tRef = React.useRef(t);
   tRef.current = t;
@@ -533,6 +577,23 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const unsubDl = bridge.onDownloadUpdate((dl) => {
       let isNewStart = false;
+      let computedSpeed = typeof dl.speedMbps === 'number' ? dl.speedMbps : 0;
+      if (dl.status === 'downloading' && typeof dl.speedMbps !== 'number') {
+        const now = Date.now();
+        const prevTrack = dlSpeedTrackerRef.current.get(dl.id);
+        if (prevTrack && now - prevTrack.ts >= 400) {
+          const deltaMb = Math.max(0, dl.downloadedMb - prevTrack.mb);
+          const sec = (now - prevTrack.ts) / 1000;
+          computedSpeed = Number((deltaMb / sec).toFixed(1));
+          dlSpeedTrackerRef.current.set(dl.id, { mb: dl.downloadedMb, ts: now, speed: computedSpeed });
+        } else if (prevTrack) {
+          computedSpeed = prevTrack.speed;
+        } else {
+          dlSpeedTrackerRef.current.set(dl.id, { mb: dl.downloadedMb, ts: now, speed: 0 });
+        }
+      } else if (dl.status !== 'downloading') {
+        dlSpeedTrackerRef.current.delete(dl.id);
+      }
       setDownloads((prev) => {
         const exists = prev.find((item) => item.id === dl.id);
         isNewStart = !exists && dl.status === 'downloading';
@@ -541,13 +602,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           filename: dl.filename,
           url: dl.url,
           domain: dl.domain,
-          sizeLabel: `${dl.totalMb} MB`,
+          sizeLabel: dl.totalMb > 0 ? `${dl.totalMb} MB` : dl.downloadedMb > 0 ? `${dl.downloadedMb} MB` : '...',
           totalMb: dl.totalMb,
           downloadedMb: dl.downloadedMb,
-          speedMbps: dl.status === 'downloading' ? 12.0 : 0,
+          speedMbps: dl.status === 'downloading' ? computedSpeed : 0,
           status: dl.status,
           timestamp: dl.status === 'completed' ? tRef.current('justNow') : tRef.current('inProgress'),
-          icon: dl.status === 'completed' ? 'package_2' : 'downloading',
+          icon: dl.status === 'completed' ? 'package_2' : dl.status === 'cancelled' ? 'error' : 'downloading',
           sha256Verified: dl.status === 'completed',
           savePath: dl.savePath,
           isReal: true,
@@ -559,6 +620,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setDownloadsIndicatorVisible(true);
       if (isNewStart) {
         setShieldsOpen(false);
+        setSafetyOpen(false);
         setDownloadsOpen(true);
         if (dlAutoCloseRef.current) window.clearTimeout(dlAutoCloseRef.current);
         dlAutoCloseRef.current = window.setTimeout(() => {
@@ -580,6 +642,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const navigate = useCallback(
     (route: RouteId, options?: NavigateOptions) => {
       setShieldsOpen(false);
+      setSafetyOpen(false);
       if (options?.newTab) {
         addNewTab({
           isPrivate: options.isPrivate,
@@ -654,6 +717,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const openSettingsTab = useCallback(
     (route: RouteId) => {
       setShieldsOpen(false);
+      setSafetyOpen(false);
       // Reuse an already-open tab for the same settings/tools group so the video tab stays intact
       const existing = tabs.find((tab) =>
         route.startsWith('settings-') ? tab.route.startsWith('settings-') : tab.route === route
@@ -689,6 +753,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       setShieldsOpen(false);
+      setSafetyOpen(false);
       if (options?.newTab) {
         const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const isPrivate = Boolean(options.isPrivate);
@@ -754,6 +819,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const goBack = useCallback(() => {
     setShieldsOpen(false);
+    setSafetyOpen(false);
     const bridge = getDesktopBridge();
     if (bridge && activeTab.route === 'web') {
       bridge.goBack(activeTab.id);
@@ -782,6 +848,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const goForward = useCallback(() => {
     setShieldsOpen(false);
+    setSafetyOpen(false);
     const bridge = getDesktopBridge();
     if (bridge && activeTab.route === 'web') {
       bridge.goForward(activeTab.id);
@@ -1036,6 +1103,37 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setBookmarks((prev) => prev.filter((b) => b.id !== id));
   }, []);
 
+  const normalizeBmUrl = useCallback((raw: string) => raw.trim().replace(/\/+$/, '').toLowerCase(), []);
+
+  const isCurrentBookmarked = bookmarks.some(
+    (b) => normalizeBmUrl(b.url) === normalizeBmUrl(activeTab.url)
+  );
+
+  const toggleCurrentBookmark = useCallback(() => {
+    const rawUrl = (activeTab.url || '').trim();
+    if (!rawUrl || rawUrl === 'rustnet://newtab' || rawUrl === 'rustnet://private') {
+      openSettingsTab('settings-bookmarks');
+      return;
+    }
+    const targetNorm = normalizeBmUrl(rawUrl);
+    const existing = bookmarks.find((b) => normalizeBmUrl(b.url) === targetNorm);
+    if (existing) {
+      setBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+      showToast(lang === 'es' ? `Eliminado de Favoritos: "${existing.title}"` : `Removed from Favorites: "${existing.title}"`);
+      return;
+    }
+    const cleanTitle = (activeTab.title || rawUrl).trim();
+    const newItem: BookmarkItem = {
+      id: `bm-${Date.now()}`,
+      title: cleanTitle,
+      url: rawUrl,
+      folder: lang === 'es' ? 'Favoritos' : 'Favorites',
+      icon: 'star',
+    };
+    setBookmarks((prev) => [newItem, ...prev]);
+    showToast(lang === 'es' ? `★ Guardado en Favoritos: "${cleanTitle}"` : `★ Added to Favorites: "${cleanTitle}"`);
+  }, [activeTab.title, activeTab.url, bookmarks, lang, normalizeBmUrl, openSettingsTab, showToast]);
+
   const saveToReadingList = useCallback(
     (item: Omit<ReadingListItem, 'id'>) => {
       setReadingList((prev) => {
@@ -1102,6 +1200,92 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [showToast, t]
   );
 
+  const openDownloadFile = useCallback(
+    (dl: DownloadItem) => {
+      const bridge = getDesktopBridge();
+      if (bridge?.openDownloadFile) {
+        bridge
+          .openDownloadFile(dl.id, dl.filename)
+          .then((res) => {
+            if (!res?.ok) showDownloadInFolder(dl);
+          })
+          .catch(() => showDownloadInFolder(dl));
+        return;
+      }
+      showDownloadInFolder(dl);
+    },
+    [showDownloadInFolder]
+  );
+
+  const startTurboDownload = useCallback(
+    async (rawUrl: string, filename?: string): Promise<{ ok: boolean; error?: string }> => {
+      const trimmed = String(rawUrl || '').trim();
+      if (!trimmed) return { ok: false, error: 'Pegá un enlace primero' };
+      let safe = trimmed;
+      if (!/^https?:\/\//i.test(safe)) safe = `https://${safe}`;
+      try {
+        new URL(safe);
+      } catch {
+        return { ok: false, error: 'El enlace no es válido' };
+      }
+
+      const bridge = getDesktopBridge();
+      const isYt = /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(safe).hostname);
+      if (isYt && bridge?.downloadWithYtDlp) {
+        const res = await bridge.downloadWithYtDlp(safe, filename);
+        if (res?.ok) showToast(`Descargando video de YouTube…`);
+        else if (res?.error) showToast(res.error);
+        return { ok: Boolean(res?.ok), error: res?.error };
+      }
+      if (bridge?.turboDownload) {
+        const res = await bridge.turboDownload(safe, filename);
+        if (res?.ok) {
+          showToast(
+            res.parallel
+              ? `⚡ Descarga Turbo (${res.connections || 4} conexiones): ${res.filename}`
+              : `Descargando: ${res.filename}`
+          );
+        } else if (res?.error) {
+          showToast(res.error);
+        }
+        return { ok: Boolean(res?.ok), error: res?.error };
+      }
+      if (bridge) {
+        const res = await bridge.downloadMedia(activeTabId, safe, filename);
+        if (res?.ok) showToast(`Descargando enlace…`);
+        else if (res?.error) showToast(res.error);
+        return { ok: Boolean(res?.ok), error: res?.error };
+      }
+      // Browser/web fallback
+      try {
+        const a = document.createElement('a');
+        a.href = safe;
+        a.download = filename || '';
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('Descarga iniciada');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'No se pudo iniciar la descarga' };
+      }
+    },
+    [activeTabId, showToast]
+  );
+
+  const retryDownload = useCallback(
+    (dl: DownloadItem) => {
+      if (!dl.url) {
+        showToast('Este elemento no tiene enlace para reintentar');
+        return;
+      }
+      startTurboDownload(dl.url, dl.filename).catch(() => {});
+    },
+    [showToast, startTurboDownload]
+  );
+
   const openDownloadsFolder = useCallback(() => {
     const bridge = getDesktopBridge();
     if (bridge) {
@@ -1163,6 +1347,17 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       : activeTab.route === 'images'
       ? 94
       : 42;
+
+  const siteSafetyEnabled = Boolean(extensions.find((e) => e.id === 'ext-site-safety')?.enabled ?? true);
+
+  useEffect(() => {
+    getDesktopBridge()?.setSiteSafety?.(siteSafetyEnabled);
+  }, [siteSafetyEnabled]);
+
+  const siteSafety = evaluateSiteSafety(activeTab.url, {
+    blockedCount: activeTab.route === 'web' ? (activeTab.webBlocked || 0) : 0,
+    shieldsEnabled: shields.siteEnabled,
+  });
 
   const setViewportPreset = useCallback(
     (preset: AuditViewportPreset) => {
@@ -1284,6 +1479,15 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         submitOmnibox,
         shieldsOpen,
         setShieldsOpen,
+        safetyOpen,
+        setSafetyOpen,
+        siteSafety,
+        siteSafetyEnabled,
+        tabSwitcherOpen,
+        setTabSwitcherOpen,
+        mobileMenuOpen,
+        setMobileMenuOpen,
+        closeTabsByGroup,
         shields,
         toggleShieldField,
         privacy,
@@ -1298,6 +1502,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         bookmarks,
         addBookmark,
         deleteBookmark,
+        isCurrentBookmarked,
+        toggleCurrentBookmark,
         readingList,
         saveToReadingList,
         removeReadingItem,
@@ -1309,6 +1515,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         cancelDownload,
         clearDownloads,
         showDownloadInFolder,
+        openDownloadFile,
+        retryDownload,
+        startTurboDownload,
         openDownloadsFolder,
         historyItems,
         removeHistoryItem,

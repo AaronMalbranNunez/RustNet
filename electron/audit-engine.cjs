@@ -750,8 +750,8 @@ function getAuditScript() {
           filename: cleanTitle,
           format: 'YOUTUBE',
           note: addedDirect > 0
-            ? 'Enlace principal del video (usá "Descargar (yt-dlp)" para video + audio en máxima calidad).'
-            : 'YouTube cifra la descarga directa (SABR). Usá "Descargar (yt-dlp)" en PC o copiá el comando yt-dlp.',
+            ? 'Enlace principal del video (pulsá "Descargar video" para video + audio en máxima calidad).'
+            : 'YouTube cifra la descarga directa (SABR). Pulsá "Descargar video" en PC: RustNet prepara el motor automáticamente sin usar CMD.',
         });
       }
       if (vd.thumbnail && Array.isArray(vd.thumbnail.thumbnails) && vd.thumbnail.thumbnails.length > 0) {

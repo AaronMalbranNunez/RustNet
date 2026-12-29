@@ -2,9 +2,13 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const http = require('http');
+const https = require('https');
 const { spawn } = require('child_process');
 
 const activeYtDlpProcs = new Map();
+const activeTurboDownloads = new Map();
+let ytDlpInstallPromise = null;
 
 function isSafeYouTubeUrl(raw) {
   try {
@@ -55,13 +59,190 @@ function getYtDlpCandidates() {
   return [...new Set(candidates)];
 }
 
+function getYtDlpBinaryName() {
+  if (process.platform === 'win32') return 'yt-dlp.exe';
+  if (process.platform === 'darwin') return 'yt-dlp_macos';
+  return 'yt-dlp';
+}
+
+function getLocalYtDlpPath() {
+  try {
+    return path.join(app.getPath('userData'), 'bin', getYtDlpBinaryName());
+  } catch {
+    return '';
+  }
+}
+
+function getYtDlpDownloadUrl() {
+  if (process.platform === 'win32') {
+    return 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe';
+  }
+  if (process.platform === 'darwin') {
+    return 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos';
+  }
+  return 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux';
+}
+
 function resolveYtDlpBinary() {
+  const local = getLocalYtDlpPath();
+  if (local && fs.existsSync(local)) return local;
   const candidates = getYtDlpCandidates();
   for (const c of candidates) {
     if (c === 'yt-dlp') continue;
     if (fs.existsSync(c)) return c;
   }
   return 'yt-dlp';
+}
+
+function downloadHttpsToFile(url, destPath, onProgress, redirectsLeft = 6) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return reject(new Error('URL de descarga inválida'));
+    }
+    if (parsed.protocol !== 'https:') {
+      return reject(new Error('Solo se permiten descargas HTTPS seguras'));
+    }
+
+    const req = https.get(
+      parsed.toString(),
+      { headers: { 'User-Agent': 'RustNet-Browser/1.0' } },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            return reject(new Error('Demasiadas redirecciones al descargar el motor de video'));
+          }
+          let nextUrl;
+          try {
+            nextUrl = new URL(res.headers.location, parsed).toString();
+          } catch {
+            return reject(new Error('Redirección inválida'));
+          }
+          return resolve(downloadHttpsToFile(nextUrl, destPath, onProgress, redirectsLeft - 1));
+        }
+        if (status !== 200) {
+          res.resume();
+          return reject(new Error(`Error HTTP ${status} al preparar el motor de video`));
+        }
+
+        const totalBytes = parseInt(res.headers['content-length'] || '0', 10) || 0;
+        let received = 0;
+        let lastEmit = 0;
+        const tmpPath = `${destPath}.tmp`;
+        const file = fs.createWriteStream(tmpPath);
+
+        res.on('data', (chunk) => {
+          received += chunk.length;
+          const now = Date.now();
+          if (typeof onProgress === 'function' && now - lastEmit > 180) {
+            lastEmit = now;
+            onProgress(received, totalBytes);
+          }
+        });
+
+        res.pipe(file);
+
+        file.on('finish', () => {
+          file.close(() => {
+            if (received < 1024 * 1024) {
+              fs.unlink(tmpPath, () => {});
+              return reject(new Error('El archivo del motor de video se descargó incompleto'));
+            }
+            try {
+              fs.renameSync(tmpPath, destPath);
+              if (process.platform !== 'win32') {
+                fs.chmodSync(destPath, 0o755);
+              }
+              resolve(destPath);
+            } catch (e) {
+              fs.unlink(tmpPath, () => {});
+              reject(e);
+            }
+          });
+        });
+
+        file.on('error', (err) => {
+          res.resume();
+          fs.unlink(tmpPath, () => {});
+          reject(err);
+        });
+      }
+    );
+
+    req.setTimeout(30000, () => {
+      req.destroy(new Error('Tiempo de espera agotado al preparar el motor de video'));
+    });
+    req.on('error', reject);
+  });
+}
+
+function ensureYtDlpBinary() {
+  const local = getLocalYtDlpPath();
+  if (!local) return Promise.reject(new Error('No se pudo determinar la carpeta de datos'));
+  if (fs.existsSync(local)) return Promise.resolve(local);
+  if (ytDlpInstallPromise) return ytDlpInstallPromise;
+
+  const setupId = 'rustnet-ytdlp-setup';
+  const setupName = 'Motor de video YouTube (solo primera vez)';
+  const dlUrl = getYtDlpDownloadUrl();
+
+  ytDlpInstallPromise = (async () => {
+    fs.mkdirSync(path.dirname(local), { recursive: true });
+    sendToRenderer('rustnet:download-update', {
+      id: setupId,
+      filename: setupName,
+      url: dlUrl,
+      domain: 'github.com',
+      totalMb: 18,
+      downloadedMb: 0,
+      status: 'downloading',
+    });
+
+    try {
+      await downloadHttpsToFile(dlUrl, local, (received, total) => {
+        sendToRenderer('rustnet:download-update', {
+          id: setupId,
+          filename: setupName,
+          url: dlUrl,
+          domain: 'github.com',
+          totalMb: total > 0 ? Number((total / (1024 * 1024)).toFixed(1)) : 18,
+          downloadedMb: Number((received / (1024 * 1024)).toFixed(1)),
+          status: 'downloading',
+        });
+      });
+      const sizeMb = Number((fs.statSync(local).size / (1024 * 1024)).toFixed(1));
+      sendToRenderer('rustnet:download-update', {
+        id: setupId,
+        filename: setupName,
+        url: dlUrl,
+        domain: 'github.com',
+        totalMb: sizeMb,
+        downloadedMb: sizeMb,
+        status: 'completed',
+        savePath: local,
+      });
+      return local;
+    } catch (err) {
+      sendToRenderer('rustnet:download-update', {
+        id: setupId,
+        filename: setupName,
+        url: dlUrl,
+        domain: 'github.com',
+        totalMb: 0,
+        downloadedMb: 0,
+        status: 'cancelled',
+      });
+      throw err;
+    } finally {
+      ytDlpInstallPromise = null;
+    }
+  })();
+
+  return ytDlpInstallPromise;
 }
 
 function parseSizeToMb(val, unit) {
@@ -96,12 +277,15 @@ const { getAuditScript, getOverflowCheckScript } = require('./audit-engine.cjs')
 
 const CHROME_HEIGHT = 84; // Matches BrowserChrome height (38px tab strip + 46px toolbar)
 
+let globalSiteSafetyEnabled = true;
+
 async function applyTabAdShield(entry) {
   const wc = entry?.view?.webContents;
   if (!wc || wc.isDestroyed()) return;
 
   const enabled = Boolean(entry.shieldsEnabled);
   wc.send('rustnet:shields-state', enabled);
+  wc.send('rustnet:safety-state', globalSiteSafetyEnabled);
 
   const currentUrl = wc.getURL() || entry.url || '';
   const isHttp = currentUrl.startsWith('http://') || currentUrl.startsWith('https://');
@@ -544,20 +728,46 @@ function wireSessionShields(targetSession, isPrivate) {
   }
 }
 
+let htmlFullscreenTabId = null;
+let enteredOsFullscreenForVideo = false;
+
+function exitHtmlFullscreen(tabId) {
+  if (!htmlFullscreenTabId) return;
+  if (tabId && htmlFullscreenTabId !== tabId) return;
+  htmlFullscreenTabId = null;
+  if (enteredOsFullscreenForVideo && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen()) {
+    enteredOsFullscreenForVideo = false;
+    mainWindow.setFullScreen(false);
+  } else {
+    enteredOsFullscreenForVideo = false;
+  }
+  layoutActiveView();
+}
+
 function layoutActiveView() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const [winWidth, winHeight] = mainWindow.getContentSize();
-  const targetWidth = viewportWidth ? Math.min(viewportWidth, Math.max(320, winWidth)) : Math.max(0, winWidth);
-  const offsetX = viewportWidth ? Math.max(0, Math.floor((winWidth - targetWidth) / 2)) : 0;
+  const inVideoFullscreen = Boolean(htmlFullscreenTabId && htmlFullscreenTabId === activeTabId && currentViewVisible);
+  const targetWidth = inVideoFullscreen
+    ? Math.max(0, winWidth)
+    : viewportWidth
+    ? Math.min(viewportWidth, Math.max(320, winWidth))
+    : Math.max(0, winWidth);
+  const offsetX = inVideoFullscreen
+    ? 0
+    : viewportWidth
+    ? Math.max(0, Math.floor((winWidth - targetWidth) / 2))
+    : 0;
+  const topOffset = inVideoFullscreen ? 0 : CHROME_HEIGHT;
   const bounds = {
     x: offsetX,
-    y: CHROME_HEIGHT,
+    y: topOffset,
     width: targetWidth,
-    height: Math.max(0, winHeight - CHROME_HEIGHT),
+    height: Math.max(0, winHeight - topOffset),
   };
 
   for (const [id, entry] of tabViews.entries()) {
-    const shouldShow = id === activeTabId && currentViewVisible && !overlayOpen;
+    const shouldShow = id === activeTabId && currentViewVisible && (!overlayOpen || inVideoFullscreen);
     if (shouldShow) {
       entry.view.setBounds(bounds);
       entry.view.setVisible(true);
@@ -676,6 +886,22 @@ function getOrCreateTabView(tabId, isPrivate) {
     sendToRenderer('rustnet:tab-updated', { tabId, title });
   });
 
+  // True edge-to-edge HTML5 / YouTube video fullscreen (hides top bar completely)
+  wc.on('enter-html-full-screen', () => {
+    htmlFullscreenTabId = tabId;
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFullScreen()) {
+      enteredOsFullscreenForVideo = true;
+      mainWindow.setFullScreen(true);
+    }
+    layoutActiveView();
+  });
+  wc.on('leave-html-full-screen', () => {
+    exitHtmlFullscreen(tabId);
+  });
+  wc.on('destroyed', () => {
+    exitHtmlFullscreen(tabId);
+  });
+
   // Block ad/popunder popups (including rotating cross-origin popunder storms on streaming sites)
   wc.setWindowOpenHandler(({ url }) => {
     const safe = safeHttpUrl(url);
@@ -734,7 +960,16 @@ function createWindow() {
   mainWindow.on('maximize', layoutActiveView);
   mainWindow.on('unmaximize', layoutActiveView);
   mainWindow.on('restore', layoutActiveView);
+  mainWindow.on('leave-full-screen', () => {
+    if (htmlFullscreenTabId) {
+      htmlFullscreenTabId = null;
+      enteredOsFullscreenForVideo = false;
+      layoutActiveView();
+    }
+  });
   mainWindow.on('closed', () => {
+    htmlFullscreenTabId = null;
+    enteredOsFullscreenForVideo = false;
     tabViews.clear();
     mainWindow = null;
   });
@@ -755,6 +990,9 @@ ipcMain.on('rustnet:open-url', (_event, { tabId, url, isPrivate }) => {
 ipcMain.on('rustnet:sync-tab', (_event, { tabId, visible, pauseMedia }) => {
   if (pauseMedia && tabViews.has(tabId)) {
     pauseMediaInTab(tabId);
+  }
+  if (htmlFullscreenTabId && (htmlFullscreenTabId !== tabId || !visible)) {
+    exitHtmlFullscreen(htmlFullscreenTabId);
   }
   activeTabId = tabId;
   currentViewVisible = Boolean(visible) && tabViews.has(tabId);
@@ -875,6 +1113,16 @@ ipcMain.on('rustnet:set-shields', (_event, { tabId, enabled }) => {
   }
 });
 
+ipcMain.on('rustnet:set-site-safety', (_event, enabled) => {
+  globalSiteSafetyEnabled = Boolean(enabled);
+  for (const entry of tabViews.values()) {
+    const wc = entry?.view?.webContents;
+    if (wc && !wc.isDestroyed()) {
+      wc.send('rustnet:safety-state', globalSiteSafetyEnabled);
+    }
+  }
+});
+
 // Site Audit & Responsive Viewport Simulator IPC handlers
 ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
   const entry = tabViews.get(tabId);
@@ -900,7 +1148,7 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
       if (addedDirectGv) {
         for (const v of videos) {
           if (v.format === 'YOUTUBE' && v.note && v.note.includes('SABR')) {
-            v.note = 'Enlace principal del video (usá "Descargar (yt-dlp)" para video + audio en máxima calidad).';
+            v.note = 'Enlace principal del video (pulsá "Descargar video" para video + audio en máxima calidad).';
           }
         }
       }
@@ -938,13 +1186,8 @@ ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
   }
 });
 
-ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => {
-  const safeUrl = isSafeYouTubeUrl(url);
-  if (!safeUrl) return { ok: false, error: 'URL de YouTube no válida' };
-
+function runYtDlpDownload(bin, safeUrl, title) {
   const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
-  const installCommand = 'winget install yt-dlp.yt-dlp';
-  const bin = resolveYtDlpBinary();
   const downloadsDir = app.getPath('downloads');
   const cleanTitle = sanitizeDownloadTitle(title);
   const displayFilename = `${cleanTitle}.mp4`;
@@ -971,12 +1214,12 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
     proc = spawn(bin, args, { shell: false, windowsHide: true });
   } catch (err) {
     if (err && err.code === 'ENOENT') {
-      return { ok: false, missingYtDlp: true, installCommand, command };
+      return Promise.resolve({ ok: false, missingYtDlp: true, command });
     }
-    return { ok: false, error: String(err?.message || err), command };
+    return Promise.resolve({ ok: false, error: String(err?.message || err), command });
   }
 
-  return await new Promise((resolve) => {
+  return new Promise((resolve) => {
     let settled = false;
     let totalMb = 0;
     let downloadedMb = 0;
@@ -1033,7 +1276,7 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
       if (!settled) {
         settled = true;
         if (err && err.code === 'ENOENT') {
-          resolve({ ok: false, missingYtDlp: true, installCommand, command });
+          resolve({ ok: false, missingYtDlp: true, command });
         } else {
           resolve({ ok: false, error: String(err?.message || err), command });
         }
@@ -1057,7 +1300,6 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
     proc.once('close', (code) => {
       const wasActive = activeYtDlpProcs.delete(id);
       if (!wasActive && settled) {
-        // Already cancelled by user
         return;
       }
       if (code === 0) {
@@ -1068,11 +1310,307 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
         emitUpdate('cancelled');
         if (!settled) {
           settled = true;
-          resolve({ ok: false, error: lastErrorLine || 'yt-dlp terminó con error', command });
+          resolve({ ok: false, error: lastErrorLine || 'No se pudo descargar el video', command });
         }
       }
     });
   });
+}
+
+ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => {
+  const safeUrl = isSafeYouTubeUrl(url);
+  if (!safeUrl) return { ok: false, error: 'URL de YouTube no válida' };
+
+  const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
+  let bin = resolveYtDlpBinary();
+  let result = await runYtDlpDownload(bin, safeUrl, title);
+
+  // If yt-dlp is not installed yet, download the official standalone binary silently — zero CMD!
+  if (!result.ok && result.missingYtDlp) {
+    try {
+      bin = await ensureYtDlpBinary();
+      result = await runYtDlpDownload(bin, safeUrl, title);
+    } catch (err) {
+      return {
+        ok: false,
+        error: `No se pudo preparar el descargador automático (${String(err?.message || err)}). Revisá tu conexión y volvé a intentarlo.`,
+        command,
+      };
+    }
+  }
+
+  return result;
+});
+
+function uniqueDownloadPath(dir, rawName) {
+  const safe = sanitizeDownloadTitle(path.basename(String(rawName || 'archivo')));
+  const ext = path.extname(safe);
+  const base = ext ? safe.slice(0, -ext.length) : safe;
+  let candidate = path.join(dir, safe);
+  let i = 1;
+  while (fs.existsSync(candidate) || fs.existsSync(`${candidate}.part`)) {
+    candidate = path.join(dir, `${base} (${i})${ext}`);
+    i++;
+  }
+  return candidate;
+}
+
+function filenameFromResponse(res, fallbackUrl) {
+  const cd = String(res?.headers?.['content-disposition'] || '');
+  const utf8Match = cd.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ''));
+    } catch {}
+  }
+  const plainMatch = cd.match(/filename\s*=\s*"?([^";]+)"?/i);
+  if (plainMatch && plainMatch[1]) {
+    return plainMatch[1].trim();
+  }
+  try {
+    const u = new URL(fallbackUrl);
+    const base = decodeURIComponent(path.basename(u.pathname || ''));
+    if (base && base !== '/' && base.length <= 140) return base;
+  } catch {}
+  return `descarga-${Date.now()}`;
+}
+
+function probeUrlMeta(rawUrl, redirectsLeft = 6) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return reject(new Error('Enlace no válido'));
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return reject(new Error('Solo se admiten enlaces http o https'));
+    }
+    const mod = parsed.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      parsed.toString(),
+      {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 RustNet-Browser/1.0',
+          Range: 'bytes=0-0',
+        },
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) return reject(new Error('Demasiadas redirecciones'));
+          let nextUrl;
+          try {
+            nextUrl = new URL(res.headers.location, parsed).toString();
+          } catch {
+            return reject(new Error('Redirección inválida'));
+          }
+          return resolve(probeUrlMeta(nextUrl, redirectsLeft - 1));
+        }
+        res.resume();
+        req.destroy();
+        if (status >= 400) {
+          return reject(new Error(`El servidor respondió con error ${status}`));
+        }
+        const cr = String(res.headers['content-range'] || '');
+        const crTotal = cr.match(/\/(\d+)$/);
+        const totalBytes = crTotal
+          ? parseInt(crTotal[1], 10)
+          : parseInt(String(res.headers['content-length'] || '0'), 10) || 0;
+        const acceptRanges =
+          status === 206 || String(res.headers['accept-ranges'] || '').toLowerCase().includes('bytes');
+        resolve({
+          finalUrl: parsed.toString(),
+          totalBytes: Number.isFinite(totalBytes) ? totalBytes : 0,
+          acceptRanges,
+          filename: filenameFromResponse(res, parsed.toString()),
+        });
+      }
+    );
+    req.setTimeout(15000, () => req.destroy(new Error('Tiempo de espera agotado')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
+  const safe = safeHttpUrl(url);
+  if (!safe) return { ok: false, error: 'Enlace no válido' };
+
+  const id = `turbo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  let domain = 'web';
+  try {
+    domain = new URL(safe).hostname.replace(/^www\./, '');
+  } catch {}
+
+  let meta;
+  try {
+    meta = await probeUrlMeta(safe);
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+
+  const downloadsDir = app.getPath('downloads');
+  const chosenName = filename ? sanitizeDownloadTitle(filename) : meta.filename;
+  const finalPath = uniqueDownloadPath(downloadsDir, chosenName);
+  const partPath = `${finalPath}.part`;
+  const displayName = path.basename(finalPath);
+  const totalBytes = meta.totalBytes || 0;
+  const totalMb = totalBytes > 0 ? Number((totalBytes / (1024 * 1024)).toFixed(1)) : 0;
+  const useParallel = meta.acceptRanges && totalBytes >= 2 * 1024 * 1024;
+  const connections = useParallel ? 4 : 1;
+
+  const state = {
+    cancelled: false,
+    reqs: [],
+    partPath,
+    finalPath,
+    displayName,
+    url: meta.finalUrl,
+    domain,
+    totalMb,
+  };
+  activeTurboDownloads.set(id, state);
+
+  let receivedBytes = 0;
+  let speedStartAt = Date.now();
+  let speedStartBytes = 0;
+  let lastSpeedMbps = 0;
+  let lastEmitAt = 0;
+
+  const emitProgress = (status, force = false) => {
+    const now = Date.now();
+    if (!force && status === 'downloading' && now - lastEmitAt < 180) return;
+    lastEmitAt = now;
+    const elapsedSec = (now - speedStartAt) / 1000;
+    if (elapsedSec >= 0.4) {
+      const deltaBytes = receivedBytes - speedStartBytes;
+      lastSpeedMbps = Number(Math.max(0, deltaBytes / (1024 * 1024) / elapsedSec).toFixed(1));
+      speedStartAt = now;
+      speedStartBytes = receivedBytes;
+    }
+    const dlMb = Number((receivedBytes / (1024 * 1024)).toFixed(1));
+    sendToRenderer('rustnet:download-update', {
+      id,
+      filename: displayName,
+      url: meta.finalUrl,
+      domain,
+      totalMb: status === 'completed' ? (totalMb || dlMb) : totalMb,
+      downloadedMb: status === 'completed' ? (totalMb || dlMb) : dlMb,
+      speedMbps: status === 'downloading' ? lastSpeedMbps : 0,
+      status,
+      savePath: status === 'completed' ? finalPath : undefined,
+    });
+  };
+
+  emitProgress('downloading', true);
+
+  const runChunk = (start, end, fd) =>
+    new Promise((resolve, reject) => {
+      if (state.cancelled) return reject(new Error('Cancelado'));
+      const parsed = new URL(meta.finalUrl);
+      const mod = parsed.protocol === 'https:' ? https : http;
+      const headers = { 'User-Agent': 'Mozilla/5.0 RustNet-Browser/1.0' };
+      if (useParallel) headers.Range = `bytes=${start}-${end}`;
+      const req = mod.get(parsed.toString(), { headers }, (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 400) {
+          res.resume();
+          return reject(new Error(`HTTP ${status}`));
+        }
+        let offset = start;
+        res.on('data', (chunk) => {
+          if (state.cancelled) {
+            res.destroy();
+            return;
+          }
+          try {
+            fs.writeSync(fd, chunk, 0, chunk.length, offset);
+            offset += chunk.length;
+            receivedBytes += chunk.length;
+            emitProgress('downloading', false);
+          } catch (e) {
+            res.destroy(e);
+          }
+        });
+        res.on('end', () => resolve());
+        res.on('error', reject);
+      });
+      state.reqs.push(req);
+      req.on('error', (err) => {
+        if (state.cancelled) return reject(new Error('Cancelado'));
+        reject(err);
+      });
+    });
+
+  (async () => {
+    let fd = null;
+    try {
+      fd = fs.openSync(partPath, 'w');
+      if (useParallel) {
+        fs.ftruncateSync(fd, totalBytes);
+        const chunkSize = Math.ceil(totalBytes / connections);
+        const tasks = [];
+        for (let i = 0; i < connections; i++) {
+          const s = i * chunkSize;
+          const e = Math.min(totalBytes - 1, s + chunkSize - 1);
+          if (s <= e) tasks.push(runChunk(s, e, fd));
+        }
+        await Promise.all(tasks);
+      } else {
+        await runChunk(0, 0, fd);
+      }
+      fs.closeSync(fd);
+      fd = null;
+      if (state.cancelled) {
+        fs.unlink(partPath, () => {});
+        return;
+      }
+      fs.renameSync(partPath, finalPath);
+      downloadSavePaths.set(id, finalPath);
+      activeTurboDownloads.delete(id);
+      emitProgress('completed', true);
+    } catch {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {}
+      }
+      fs.unlink(partPath, () => {});
+      if (!state.cancelled) {
+        activeTurboDownloads.delete(id);
+        emitProgress('cancelled', true);
+      }
+    }
+  })();
+
+  return { ok: true, id, filename: displayName, parallel: useParallel, connections };
+});
+
+ipcMain.handle('rustnet:open-download-file', async (_event, { id, filename }) => {
+  try {
+    const trackedPath = id ? downloadSavePaths.get(id) : '';
+    if (trackedPath && fs.existsSync(trackedPath)) {
+      const errMsg = await shell.openPath(trackedPath);
+      if (errMsg) return { ok: false, error: errMsg };
+      return { ok: true };
+    }
+    const downloadsDir = app.getPath('downloads');
+    if (filename && typeof filename === 'string') {
+      const safeName = path.basename(filename);
+      const candidate = path.join(downloadsDir, safeName);
+      if (candidate.startsWith(downloadsDir) && fs.existsSync(candidate)) {
+        const errMsg = await shell.openPath(candidate);
+        if (errMsg) return { ok: false, error: errMsg };
+        return { ok: true };
+      }
+    }
+    return { ok: false, error: 'El archivo no se encontró en Descargas' };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
 });
 
 ipcMain.handle('rustnet:show-download-in-folder', async (_event, { id, filename }) => {
@@ -1111,6 +1649,30 @@ ipcMain.handle('rustnet:open-downloads-folder', async () => {
 });
 
 ipcMain.on('rustnet:download-action', (_event, { id, action }) => {
+  const turbo = id ? activeTurboDownloads.get(id) : null;
+  if (turbo) {
+    if (action === 'cancel') {
+      turbo.cancelled = true;
+      activeTurboDownloads.delete(id);
+      for (const req of turbo.reqs) {
+        try {
+          req.destroy();
+        } catch {}
+      }
+      fs.unlink(turbo.partPath, () => {});
+      sendToRenderer('rustnet:download-update', {
+        id,
+        filename: turbo.displayName,
+        url: turbo.url,
+        domain: turbo.domain,
+        totalMb: turbo.totalMb,
+        downloadedMb: 0,
+        speedMbps: 0,
+        status: 'cancelled',
+      });
+    }
+    return;
+  }
   const ytProc = id ? activeYtDlpProcs.get(id) : null;
   if (ytProc) {
     if (action === 'cancel') {

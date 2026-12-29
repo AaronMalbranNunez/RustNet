@@ -167,6 +167,59 @@ const androidContentShield = `(() => {
     }
   }
   setInterval(tickAds, 350);
+})();
+
+(() => {
+  if (window.__rustnetWotLoaded) return;
+  window.__rustnetWotLoaded = true;
+  if (typeof window.__rustnetSafetyEnabled !== 'boolean') window.__rustnetSafetyEnabled = true;
+
+  const h = (location.hostname || '').toLowerCase();
+  if (!/(^|\\.)(google\\.[a-z.]+|bing\\.com|duckduckgo\\.com|search\\.brave\\.com|ecosia\\.org|startpage\\.com|search\\.yahoo\\.com)$/i.test(h)) return;
+
+  const BAD_HOSTS = /(doubleclick\\.net|popads\\.net|popcash\\.net|propellerads\\.com|adsterra\\.com|exoclick\\.com|trafficjunky\\.net|hilltopads\\.com|clickadu\\.com|bet365\\.com|1xbet\\.com|stake\\.com)/i;
+  const RISKY_TLDS = /\\.(tk|ml|ga|cf|gq|top|click|loan|buzz|work|zip|mov|icu|cfd|rest|cam)$/i;
+  const SHORTENERS = /(^|\\.)(bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|goo\\.gl|rb\\.gy|shorturl\\.at|cutt\\.ly)$/i;
+
+  function rateUrl(raw) {
+    try {
+      const u = new URL(raw, location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+      const d = u.hostname.toLowerCase().replace(/^www\\./, '');
+      if (!d || d === h.replace(/^www\\./, '')) return null;
+      if (BAD_HOSTS.test(d) || u.username || u.password || d.includes('xn--')) {
+        return { color: '#ef4444', title: 'RustNet: Peligroso' };
+      }
+      if (u.protocol === 'http:' || RISKY_TLDS.test(d) || SHORTENERS.test(d) || /^(\\d{1,3}\\.){3}\\d{1,3}$/.test(d)) {
+        return { color: '#f59e0b', title: 'RustNet: Precaución' };
+      }
+      return { color: '#10b981', title: 'RustNet: Seguro' };
+    } catch {
+      return null;
+    }
+  }
+
+  function annotate() {
+    const enabled = window.__rustnetSafetyEnabled !== false;
+    document.querySelectorAll('.rustnet-wot-dot').forEach((d) => { d.style.display = enabled ? 'inline-block' : 'none'; });
+    if (!enabled) return;
+    for (const el of document.querySelectorAll('a h3, .b_algo h2 a, a[data-testid="result-title-a"], .result__a, .snippet-title a')) {
+      const link = el.tagName === 'A' ? el : el.closest('a[href]');
+      if (!link || link.dataset.rnWotDone) continue;
+      const href = link.getAttribute('href') || '';
+      if (!href || href.startsWith('#') || href.startsWith('/search')) continue;
+      const v = rateUrl(href);
+      if (!v) continue;
+      link.dataset.rnWotDone = '1';
+      const dot = document.createElement('span');
+      dot.className = 'rustnet-wot-dot';
+      dot.title = v.title;
+      dot.style.cssText = 'display:inline-block;width:9px;height:9px;border-radius:9999px;margin-left:7px;vertical-align:middle;background:' + v.color + ';box-shadow:0 0 0 2px rgba(255,255,255,0.28);';
+      (el.tagName === 'A' ? link : el).appendChild(dot);
+    }
+  }
+  setInterval(annotate, 900);
+  annotate();
 })();`;
 
 fs.writeFileSync(path.join(outDir, 'content-shield.js'), androidContentShield, 'utf8');

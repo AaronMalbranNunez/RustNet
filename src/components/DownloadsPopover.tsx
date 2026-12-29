@@ -9,6 +9,8 @@ export const DownloadsPopover: React.FC = () => {
     toggleDownloadPause,
     cancelDownload,
     showDownloadInFolder,
+    openDownloadFile,
+    retryDownload,
     openDownloadsFolder,
     openSettingsTab,
     t,
@@ -45,7 +47,7 @@ export const DownloadsPopover: React.FC = () => {
       ref={panelRef}
       role="dialog"
       aria-label={t('downloadsTab')}
-      className="fixed top-[calc(env(safe-area-inset-top)+128px)] sm:top-[92px] right-4 sm:right-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-144px)] overflow-y-auto bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)]"
+      className="fixed top-[calc(env(safe-area-inset-top)+62px)] sm:top-[92px] right-4 sm:right-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-80px)] sm:max-h-[calc(100vh-110px)] overflow-y-auto bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)]"
     >
       <div className="px-4 py-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -114,7 +116,7 @@ export const DownloadsPopover: React.FC = () => {
                       </div>
                       <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
                         {isActive
-                          ? `${dl.downloadedMb.toFixed(1)} MB / ${dl.totalMb} MB · ${pct}%`
+                          ? `${dl.downloadedMb.toFixed(1)} MB${dl.totalMb > 0 ? ` / ${dl.totalMb} MB · ${pct}%` : ''}${dl.status === 'downloading' && dl.speedMbps > 0 ? ` · ${dl.speedMbps} MB/s` : ''}`
                           : dl.status === 'completed'
                           ? `${dl.sizeLabel} · ${t('downloadCompleteShort')}`
                           : t('cancel')}
@@ -124,17 +126,19 @@ export const DownloadsPopover: React.FC = () => {
                   <div className="flex items-center gap-0.5 shrink-0">
                     {isActive ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => toggleDownloadPause(dl.id)}
-                          aria-label={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
-                          title={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
-                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                            {dl.status === 'paused' ? 'play_arrow' : 'pause'}
-                          </span>
-                        </button>
+                        {!dl.id.startsWith('turbo-') && !dl.id.startsWith('ytdlp-') && (
+                          <button
+                            type="button"
+                            onClick={() => toggleDownloadPause(dl.id)}
+                            aria-label={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
+                            title={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
+                            className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              {dl.status === 'paused' ? 'play_arrow' : 'pause'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => cancelDownload(dl.id)}
@@ -145,16 +149,37 @@ export const DownloadsPopover: React.FC = () => {
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
                         </button>
                       </>
-                    ) : (
+                    ) : dl.status === 'cancelled' ? (
                       <button
                         type="button"
-                        onClick={() => showDownloadInFolder(dl)}
-                        aria-label={t('showInFolder')}
-                        title={t('showInFolder')}
-                        className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                        onClick={() => retryDownload(dl)}
+                        aria-label="Reintentar"
+                        title="Reintentar"
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-light-primary dark:text-electric-blue hover:bg-light-primary/10 dark:hover:bg-electric-blue/15 cursor-pointer"
                       >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
                       </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openDownloadFile(dl)}
+                          aria-label="Abrir archivo"
+                          title="Abrir archivo"
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-primary dark:text-electric-blue hover:bg-light-primary/10 dark:hover:bg-electric-blue/15 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => showDownloadInFolder(dl)}
+                          aria-label={t('showInFolder')}
+                          title={t('showInFolder')}
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

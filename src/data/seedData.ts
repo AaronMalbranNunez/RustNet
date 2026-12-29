@@ -608,6 +608,21 @@ export const INITIAL_HISTORY: HistoryItem[] = [
 
 export const INITIAL_EXTENSIONS: ExtensionItem[] = [
   {
+    id: 'ext-site-safety',
+    name: 'Semáforo Web (WOT SafeBrowse)',
+    version: 'v2.4.0 · Verified',
+    description: 'Marca páginas y enlaces de búsqueda en verde (seguro), amarillo (precaución) o rojo (peligroso) según cifrado, rastreo y reputación.',
+    accessLabel: 'Access: On all sites',
+    enabled: true,
+    icon: 'verified_user',
+    permissions: [
+      'Inspect URL safety, HTTPS status & tracker density',
+      'Display Green/Yellow/Red safety badges on search links',
+      'Show traffic-light verdict in the address bar',
+    ],
+    accentActive: true,
+  },
+  {
     id: 'ext-bitwarden',
     name: 'Bitwarden Password Manager',
     version: 'v2026.12.0 · Verified',

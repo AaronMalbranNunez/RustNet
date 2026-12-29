@@ -20,6 +20,8 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
@@ -81,9 +83,13 @@ public class MainActivity extends BridgeActivity {
     private final Set<String> adDomains = new HashSet<>();
 
     private FrameLayout rootOverlayContainer;
+    private FrameLayout fullscreenContainer;
+    private View customFullscreenView = null;
+    private WebChromeClient.CustomViewCallback customFullscreenCallback = null;
     private String activeTabId = null;
     private boolean viewVisible = false;
     private boolean overlayOpen = false;
+    private boolean siteSafetyEnabled = true;
     private int chromeHeightPx = 0;
     private Integer viewportWidthDp = null;
 
@@ -192,6 +198,10 @@ public class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (customFullscreenView != null) {
+                    exitCustomFullscreen();
+                    return;
+                }
                 if (activeTabId != null && viewVisible && tabViews.containsKey(activeTabId)) {
                     TabEntry entry = tabViews.get(activeTabId);
                     if (entry != null && entry.webView.canGoBack()) {
@@ -217,6 +227,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        exitCustomFullscreen();
         try {
             unregisterReceiver(downloadCompleteReceiver);
         } catch (Exception ignored) {
@@ -338,6 +349,7 @@ public class MainActivity extends BridgeActivity {
                 + "  goForward: (tabId) => window.RustNetAndroid.goForward(tabId),"
                 + "  reload: (tabId) => window.RustNetAndroid.reload(tabId),"
                 + "  setShields: (tabId, enabled) => window.RustNetAndroid.setShields(tabId, Boolean(enabled)),"
+                + "  setSiteSafety: (enabled) => window.RustNetAndroid.setSiteSafety(Boolean(enabled)),"
                 + "  setProxy: () => Promise.resolve({ ok: false, active: false, error: 'Proxy local solo disponible en escritorio' }),"
                 + "  testProxy: () => Promise.resolve({ ok: false, error: 'Solo disponible en escritorio' }),"
                 + "  minimizeWindow: () => {},"
@@ -376,8 +388,95 @@ public class MainActivity extends BridgeActivity {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
+    private void setImmersiveMode(boolean enable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                if (enable) {
+                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                } else {
+                    controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+            }
+        } else {
+            applyLegacyImmersiveMode(enable);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyLegacyImmersiveMode(boolean enable) {
+        View decor = getWindow().getDecorView();
+        if (enable) {
+            decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            );
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    private void enterCustomFullscreen(View view) {
+        ViewGroup decorRoot = (ViewGroup) getWindow().getDecorView();
+        if (fullscreenContainer == null) {
+            fullscreenContainer = new FrameLayout(this);
+            fullscreenContainer.setBackgroundColor(Color.BLACK);
+            fullscreenContainer.setClickable(true);
+        }
+        if (fullscreenContainer.getParent() == null) {
+            decorRoot.addView(
+                    fullscreenContainer,
+                    new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+            );
+        }
+        fullscreenContainer.removeAllViews();
+        fullscreenContainer.addView(
+                view,
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                )
+        );
+        fullscreenContainer.setVisibility(View.VISIBLE);
+        fullscreenContainer.bringToFront();
+        setImmersiveMode(true);
+    }
+
+    private void exitCustomFullscreen() {
+        if (fullscreenContainer != null) {
+            fullscreenContainer.removeAllViews();
+            fullscreenContainer.setVisibility(View.GONE);
+            ViewGroup parent = (ViewGroup) fullscreenContainer.getParent();
+            if (parent != null) parent.removeView(fullscreenContainer);
+        }
+        customFullscreenView = null;
+        if (customFullscreenCallback != null) {
+            WebChromeClient.CustomViewCallback cb = customFullscreenCallback;
+            customFullscreenCallback = null;
+            try {
+                cb.onCustomViewHidden();
+            } catch (Exception ignored) {
+            }
+        }
+        setImmersiveMode(false);
+        layoutActiveView();
+    }
+
     private void layoutActiveView() {
         mainHandler.post(() -> {
+            if (customFullscreenView != null) {
+                return;
+            }
             int topPx = Math.max(0, chromeHeightPx);
             int widthMode = ViewGroup.LayoutParams.MATCH_PARENT;
             if (viewportWidthDp != null && viewportWidthDp > 0) {
@@ -557,6 +656,22 @@ public class MainActivity extends BridgeActivity {
                 }
                 return false;
             }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customFullscreenView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                customFullscreenView = view;
+                customFullscreenCallback = callback;
+                mainHandler.post(() -> enterCustomFullscreen(view));
+            }
+
+            @Override
+            public void onHideCustomView() {
+                mainHandler.post(() -> exitCustomFullscreen());
+            }
         });
 
         wv.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
@@ -588,7 +703,8 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void injectPageShields(TabEntry entry) {
-        String flag = "window.__rustnetShieldsEnabled=" + (entry.shieldsEnabled ? "true" : "false") + ";";
+        String flag = "window.__rustnetShieldsEnabled=" + (entry.shieldsEnabled ? "true" : "false")
+                + ";window.__rustnetSafetyEnabled=" + (siteSafetyEnabled ? "true" : "false") + ";";
         String css = entry.shieldsEnabled
                 ? (globalAdCss + (isYouTubeHost(entry.url) ? ("\n" + youtubeAdCss) : ""))
                 : "";
@@ -904,6 +1020,19 @@ public class MainActivity extends BridgeActivity {
                 if (entry != null) {
                     entry.shieldsEnabled = enabled;
                     injectPageShields(entry);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setSiteSafety(boolean enabled) {
+            mainHandler.post(() -> {
+                siteSafetyEnabled = enabled;
+                for (TabEntry entry : tabViews.values()) {
+                    entry.webView.evaluateJavascript(
+                            "window.__rustnetSafetyEnabled=" + (siteSafetyEnabled ? "true" : "false") + ";",
+                            null
+                    );
                 }
             });
         }

@@ -1,11 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useBrowser } from '../context/BrowserContext';
 import { QUICK_SHORTCUTS, SEARCH_SUGGESTIONS } from '../data/seedData';
+import { evaluateSiteSafety } from '../utils/siteSafety';
 
 const BANG_CHIPS = ['!yt', '!gh', '!w', '!r', '!crates'];
 
 export const NewTabView: React.FC = () => {
-  const { navigate, openWebUrl, isDesktop, submitOmnibox, addNewTab, privacy, t } = useBrowser();
+  const { navigate, openWebUrl, isDesktop, submitOmnibox, addNewTab, bookmarks, siteSafetyEnabled, lang, privacy, t } = useBrowser();
   const [query, setQuery] = useState('rust async');
   const [dropdownOpen, setDropdownOpen] = useState(true);
   const formRef = useRef<HTMLFormElement | null>(null);
@@ -223,6 +224,58 @@ export const NewTabView: React.FC = () => {
             </div>
           ))}
         </div>
+
+        {/* User Starred Favorites Strip */}
+        {bookmarks.length > 0 && (
+          <div className="mt-6 w-full">
+            <div className="flex items-center justify-between mb-2 px-0.5">
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span className="material-symbols-outlined text-[14px] text-amber-500 icon-filled" aria-hidden="true">star</span>
+                {lang === 'es' ? 'Favoritos' : 'Favorites'}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('settings-bookmarks')}
+                className="text-[11.5px] font-medium text-light-primary dark:text-electric-blue hover:underline cursor-pointer"
+              >
+                {lang === 'es' ? 'Ver todos' : 'View all'} ({bookmarks.length})
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {bookmarks.slice(0, 6).map((bm) => {
+                const safety = siteSafetyEnabled ? evaluateSiteSafety(bm.url) : null;
+                const dotClass =
+                  safety?.level === 'green'
+                    ? 'bg-emerald-500'
+                    : safety?.level === 'yellow'
+                    ? 'bg-amber-400'
+                    : 'bg-red-500';
+                return (
+                  <button
+                    key={bm.id}
+                    type="button"
+                    onClick={() => {
+                      if (bm.url.startsWith('http://') || bm.url.startsWith('https://')) {
+                        if (isDesktop) openWebUrl(bm.url);
+                        else window.open(bm.url, '_blank', 'noopener,noreferrer');
+                      } else {
+                        submitOmnibox(bm.url);
+                      }
+                    }}
+                    title={bm.url}
+                    className="h-8 max-w-[200px] px-3 rounded-full bg-light-surface-container-lowest/85 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 hover:border-amber-500/60 inline-flex items-center gap-1.5 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[14px] text-amber-500 icon-filled shrink-0" aria-hidden="true">
+                      {bm.icon === 'star' ? 'star' : bm.icon}
+                    </span>
+                    <span className="truncate">{bm.title}</span>
+                    {safety && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Subtle Utility Actions */}
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-[12px]">

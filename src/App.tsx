@@ -5,7 +5,9 @@
 
 import React, { useState } from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
+import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { TabSwitcherOverlay } from './components/TabSwitcherOverlay';
 import { BrowserProvider, useBrowser } from './context/BrowserContext';
 import { AccountImportView } from './views/AccountImportView';
 import { BangsView } from './views/BangsView';
@@ -79,7 +81,7 @@ const BrowserViewport: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-gradient-to-b from-bg-light-start to-bg-light-end dark:from-bg-deep-start dark:to-bg-deep-end text-light-on-background dark:text-dark-on-background transition-colors duration-[200ms]">
       <BrowserChrome />
       {inlineReaderOn && (
-        <div className="sticky top-[84px] z-30 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/70 bg-[#FAF7F2]/95 dark:bg-[#0F131D]/95 backdrop-blur-md px-4 py-2 flex items-center justify-between gap-3">
+        <div className="sticky top-[56px] sm:top-[84px] z-30 border-b border-light-outline-variant/50 dark:border-dark-outline-variant/70 bg-[#FAF7F2]/95 dark:bg-[#0F131D]/95 backdrop-blur-md px-4 py-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[12px] font-semibold text-light-primary dark:text-electric-blue">
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">auto_stories</span>
             <span>{t('readerCleanTypo')}</span>
@@ -123,6 +125,10 @@ const BrowserViewport: React.FC = () => {
       >
         {renderView()}
       </main>
+
+      {/* Firefox-style Tab Grid Switcher & Mobile Menu */}
+      <TabSwitcherOverlay />
+      <MobileMenuSheet />
 
       {/* Non-blocking Offline Indicator */}
       <OfflineIndicator />

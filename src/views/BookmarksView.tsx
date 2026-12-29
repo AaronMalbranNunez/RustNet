@@ -1,17 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { useBrowser } from '../context/BrowserContext';
+import { evaluateSiteSafety } from '../utils/siteSafety';
 import { getSafeExternalHref } from '../utils/webSearch';
 
 export const BookmarksView: React.FC = () => {
-  const { bookmarks, addBookmark, deleteBookmark, readingList, removeReadingItem, navigate, t } = useBrowser();
+  const {
+    bookmarks,
+    addBookmark,
+    deleteBookmark,
+    readingList,
+    removeReadingItem,
+    navigate,
+    openWebUrl,
+    isDesktop,
+    siteSafetyEnabled,
+    lang,
+    t,
+  } = useBrowser();
   const [activeSubTab, setActiveSubTab] = useState<'bookmarks' | 'reading'>('bookmarks');
   const [filter, setFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newUrl, setNewUrl] = useState('');
-  const [newFolder, setNewFolder] = useState('Rust Docs');
+  const [newFolder, setNewFolder] = useState(lang === 'es' ? 'Favoritos' : 'Favorites');
 
   const filteredBookmarks = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -107,24 +120,56 @@ export const BookmarksView: React.FC = () => {
               {t('noBookmarks')}
             </div>
           ) : (
-            filteredBookmarks.map((bm) => (
+            filteredBookmarks.map((bm) => {
+              const safety = siteSafetyEnabled ? evaluateSiteSafety(bm.url) : null;
+              const safetyDot =
+                safety?.level === 'green'
+                  ? 'bg-emerald-500'
+                  : safety?.level === 'yellow'
+                  ? 'bg-amber-400'
+                  : 'bg-red-500';
+              const safetyTitle = safety ? (lang === 'es' ? safety.labelEs : safety.labelEn) : '';
+              const openBm = () => {
+                const safeHref = getSafeExternalHref(bm.url);
+                if (safeHref) {
+                  if (isDesktop) openWebUrl(safeHref);
+                  else window.open(safeHref, '_blank', 'noopener,noreferrer');
+                  return;
+                }
+                navigate('search', { query: bm.title });
+              };
+
+              return (
               <div
                 key={bm.id}
                 className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container-high/40 transition-colors"
               >
                 <button
                   type="button"
-                  onClick={() => navigate('search', { query: bm.title })}
+                  onClick={openBm}
                   className="flex items-center gap-3.5 flex-1 min-w-0 text-left cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                    bm.icon === 'star'
+                      ? 'bg-amber-500/15 text-amber-500'
+                      : 'bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue'
+                  }`}>
+                    <span className={`material-symbols-outlined text-[19px] ${bm.icon === 'star' ? 'icon-filled' : ''}`} aria-hidden="true">
                       {bm.icon}
                     </span>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                      {bm.title}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                        {bm.title}
+                      </span>
+                      {safety && (
+                        <span
+                          title={safetyTitle}
+                          aria-label={safetyTitle}
+                          className={`w-2 h-2 rounded-full shrink-0 ${safetyDot}`}
+                        />
+                      )}
                     </div>
                     <div className="text-[12px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                       {bm.url}
@@ -157,7 +202,8 @@ export const BookmarksView: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : (

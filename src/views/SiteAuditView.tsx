@@ -208,27 +208,21 @@ export const SiteAuditView: React.FC = () => {
       .then((res) => {
         if (res?.ok) {
           showToast(`${t('auditDownloadStarted')} ${res.filename || item.filename}`);
-        } else if (res?.missingYtDlp) {
-          setYtDlpNotice({
-            url: item.url,
-            installCommand: res.installCommand || 'winget install yt-dlp.yt-dlp',
-            command: res.command || buildYtDlpCommand(item.url),
-          });
         } else {
           setYtDlpNotice({
             url: item.url,
-            installCommand: 'winget install yt-dlp.yt-dlp',
+            installCommand: '',
             command: res?.command || buildYtDlpCommand(item.url),
-            error: res?.error || 'No se pudo iniciar yt-dlp.',
+            error: res?.error || 'No se pudo iniciar la descarga del video.',
           });
         }
       })
       .catch(() => {
         setYtDlpNotice({
           url: item.url,
-          installCommand: 'winget install yt-dlp.yt-dlp',
+          installCommand: '',
           command: buildYtDlpCommand(item.url),
-          error: 'No se pudo iniciar yt-dlp.',
+          error: 'No se pudo iniciar la descarga del video.',
         });
       })
       .finally(() => setYtDlpBusyUrl(null));
@@ -567,7 +561,7 @@ export const SiteAuditView: React.FC = () => {
                             className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-105 disabled:opacity-60 cursor-pointer"
                           >
                             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
-                            <span>{ytDlpBusyUrl === vid.url ? 'Iniciando...' : 'Descargar (yt-dlp)'}</span>
+                            <span>{ytDlpBusyUrl === vid.url ? 'Preparando...' : 'Descargar video'}</span>
                           </button>
                         )}
                         {vid.format !== 'SABR' && (
@@ -592,9 +586,7 @@ export const SiteAuditView: React.FC = () => {
                       <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-[12px] space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-amber-800 dark:text-amber-200">
-                            {noticeForThis.error
-                              ? noticeForThis.error
-                              : 'No se detectó yt-dlp en tu PC. Instalalo una sola vez (no suma peso a RustNet) y volvé a pulsar Descargar (yt-dlp).'}
+                            {noticeForThis.error || 'No se pudo descargar el video. Verificá tu conexión y volvé a intentarlo.'}
                           </span>
                           <button
                             type="button"
@@ -606,27 +598,19 @@ export const SiteAuditView: React.FC = () => {
                           </button>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <code className="px-2 py-1 rounded bg-black/10 dark:bg-black/30 font-mono text-[11px] break-all">
-                            {noticeForThis.installCommand}
-                          </code>
                           <button
                             type="button"
-                            onClick={() =>
-                              navigator.clipboard
-                                ?.writeText(noticeForThis.installCommand)
-                                .then(() => showToast('Comando de instalación copiado'))
-                                .catch(() => {})
-                            }
-                            className="h-7 px-2.5 rounded-md border border-amber-600/40 dark:border-amber-300/40 text-[11px] font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-500/15 cursor-pointer"
+                            onClick={() => handleYtDlpDownload(vid)}
+                            className="h-7 px-2.5 rounded-md bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[11px] font-semibold cursor-pointer"
                           >
-                            Copiar instalación
+                            Reintentar
                           </button>
                           <button
                             type="button"
                             onClick={() => handleCopyYtDlpCommand(noticeForThis.url)}
                             className="h-7 px-2.5 rounded-md border border-amber-600/40 dark:border-amber-300/40 text-[11px] font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-500/15 cursor-pointer"
                           >
-                            Copiar comando video
+                            Copiar enlace yt-dlp
                           </button>
                         </div>
                       </div>

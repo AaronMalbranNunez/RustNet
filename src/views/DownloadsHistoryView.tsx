@@ -9,16 +9,34 @@ export const DownloadsHistoryView: React.FC = () => {
     cancelDownload,
     clearDownloads,
     showDownloadInFolder,
+    openDownloadFile,
+    retryDownload,
+    startTurboDownload,
     openDownloadsFolder,
     historyItems,
     removeHistoryItem,
     clearHistory,
     navigate,
+    showToast,
     t,
   } = useBrowser();
 
   const [activeSubTab, setActiveSubTab] = useState<'downloads' | 'history'>('downloads');
   const [filter, setFilter] = useState('');
+  const [turboUrl, setTurboUrl] = useState('');
+  const [turboBusy, setTurboBusy] = useState(false);
+
+  const handleTurboSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!turboUrl.trim() || turboBusy) return;
+    setTurboBusy(true);
+    startTurboDownload(turboUrl)
+      .then((res) => {
+        if (res.ok) setTurboUrl('');
+        else if (res.error) showToast(res.error);
+      })
+      .finally(() => setTurboBusy(false));
+  };
 
   const filteredDownloads = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -29,7 +47,7 @@ export const DownloadsHistoryView: React.FC = () => {
   }, [downloads, filter]);
 
   const activeDownloads = filteredDownloads.filter((d) => d.status === 'downloading' || d.status === 'paused');
-  const completedDownloads = filteredDownloads.filter((d) => d.status === 'completed');
+  const finishedDownloads = filteredDownloads.filter((d) => d.status === 'completed' || d.status === 'cancelled');
 
   const filteredHistory = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -105,9 +123,37 @@ export const DownloadsHistoryView: React.FC = () => {
 
       {activeSubTab === 'downloads' ? (
         <div className="space-y-4">
+          {/* Direct Link Turbo Downloader Bar */}
+          <form
+            onSubmit={handleTurboSubmit}
+            className="p-3.5 rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/85 border border-light-outline-variant/60 dark:border-dark-outline-variant flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            <div className="flex items-center gap-2 flex-1 min-w-0 h-10 px-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-electric-blue">
+              <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-electric-blue shrink-0" aria-hidden="true">
+                bolt
+              </span>
+              <input
+                type="text"
+                value={turboUrl}
+                onChange={(e) => setTurboUrl(e.target.value)}
+                placeholder="Pegá cualquier enlace (archivo, ZIP, MP4 o YouTube) para bajarlo rápido…"
+                aria-label="Enlace para descarga rápida"
+                className="w-full bg-transparent text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 focus:outline-none min-w-0"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={!turboUrl.trim() || turboBusy}
+              className="h-10 px-4 rounded-xl bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
+              <span>{turboBusy ? 'Iniciando…' : 'Descargar Turbo'}</span>
+            </button>
+          </form>
+
           {/* Active Download Card(s) */}
           {activeDownloads.map((dl) => {
-            const pct = Math.min(100, Math.round((dl.downloadedMb / dl.totalMb) * 100));
+            const pct = dl.totalMb > 0 ? Math.min(100, Math.round((dl.downloadedMb / dl.totalMb) * 100)) : 0;
             return (
               <div
                 key={dl.id}
@@ -125,19 +171,26 @@ export const DownloadsHistoryView: React.FC = () => {
                         {dl.filename}
                       </div>
                       <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        {dl.domain} · {dl.downloadedMb.toFixed(1)} MB / {dl.totalMb} MB ·{' '}
-                        {dl.status === 'paused' ? t('pausedLabel') : `${dl.speedMbps} MB/s`}
+                        {dl.domain} · {dl.downloadedMb.toFixed(1)} MB
+                        {dl.totalMb > 0 ? ` / ${dl.totalMb} MB` : ''} ·{' '}
+                        {dl.status === 'paused'
+                          ? t('pausedLabel')
+                          : dl.speedMbps > 0
+                          ? `${dl.speedMbps} MB/s`
+                          : t('inProgress')}
                       </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleDownloadPause(dl.id)}
-                      className="h-8 px-3 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
-                    >
-                      {dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
-                    </button>
+                    {!dl.id.startsWith('turbo-') && !dl.id.startsWith('ytdlp-') && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDownloadPause(dl.id)}
+                        className="h-8 px-3 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+                      >
+                        {dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => cancelDownload(dl.id)}
@@ -150,34 +203,43 @@ export const DownloadsHistoryView: React.FC = () => {
                 <div className="h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-light-primary to-brand-purple dark:from-electric-blue dark:to-brand-purple transition-all duration-500"
-                    style={{ width: `${pct}%` }}
+                    style={{ width: `${Math.max(4, pct)}%` }}
                   />
                 </div>
               </div>
             );
           })}
 
-          {/* Completed Files */}
+          {/* Completed & Cancelled Files */}
           <div className="rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 overflow-hidden">
-            {completedDownloads.length === 0 && activeDownloads.length === 0 ? (
+            {finishedDownloads.length === 0 && activeDownloads.length === 0 ? (
               <div className="p-8 text-center text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 {t('noDownloads')}
               </div>
             ) : (
-              completedDownloads.map((dl) => (
+              finishedDownloads.map((dl) => (
                 <div key={dl.id} className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center justify-center shrink-0">
-                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{dl.icon}</span>
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        dl.status === 'cancelled'
+                          ? 'bg-red-500/10 text-red-500'
+                          : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {dl.status === 'cancelled' ? 'error' : dl.icon}
+                      </span>
                     </div>
                     <div className="min-w-0">
                       <div className="text-[14px] font-semibold font-mono text-light-on-surface dark:text-dark-on-surface truncate">
                         {dl.filename}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        <span>{dl.sizeLabel}</span>
+                        <span>{dl.status === 'cancelled' ? 'Cancelada / Error' : dl.sizeLabel}</span>
+                        <span>· {dl.domain}</span>
                         <span>· {dl.timestamp}</span>
-                        {dl.sha256Verified && (
+                        {dl.sha256Verified && dl.status === 'completed' && (
                           <span className="inline-flex items-center gap-1 text-light-shield-green dark:text-shield-green font-semibold">
                             <span className="material-symbols-outlined text-[13px] icon-filled" aria-hidden="true">verified</span>
                             {t('shaVerified')}
@@ -186,13 +248,52 @@ export const DownloadsHistoryView: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => showDownloadInFolder(dl)}
-                    className="h-8 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue shrink-0 self-start sm:self-auto cursor-pointer"
-                  >
-                    {t('showInFolder')}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-auto">
+                    {dl.url && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigator.clipboard
+                            ?.writeText(dl.url)
+                            .then(() => showToast(t('auditCopiedUrl')))
+                            .catch(() => {})
+                        }
+                        title={t('copy')}
+                        aria-label={t('copy')}
+                        className="h-8 w-8 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary dark:hover:border-electric-blue cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                      </button>
+                    )}
+                    {dl.status === 'cancelled' ? (
+                      <button
+                        type="button"
+                        onClick={() => retryDownload(dl)}
+                        className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>
+                        <span>Reintentar</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openDownloadFile(dl)}
+                          className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
+                          <span>Abrir</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => showDownloadInFolder(dl)}
+                          className="h-8 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue cursor-pointer"
+                        >
+                          {t('showInFolder')}
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))
             )}

@@ -16,6 +16,7 @@ export interface DesktopDownloadUpdate {
   domain: string;
   totalMb: number;
   downloadedMb: number;
+  speedMbps?: number;
   status: 'downloading' | 'paused' | 'completed' | 'cancelled';
   savePath?: string;
 }
@@ -32,6 +33,7 @@ export interface RustNetDesktopBridge {
   goForward: (tabId: string) => void;
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
+  setSiteSafety?: (enabled: boolean) => void;
   setProxy: (cfg: {
     enabled: boolean;
     protocol: 'socks5' | 'http' | 'https';
@@ -72,6 +74,21 @@ export interface RustNetDesktopBridge {
     command?: string;
     error?: string;
   }>;
+  turboDownload?: (
+    url: string,
+    filename?: string
+  ) => Promise<{
+    ok: boolean;
+    id?: string;
+    filename?: string;
+    parallel?: boolean;
+    connections?: number;
+    error?: string;
+  }>;
+  openDownloadFile?: (
+    id: string,
+    filename?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   showDownloadInFolder: (
     id: string,
     filename?: string

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   goForward: (tabId) => ipcRenderer.send('rustnet:go-forward', { tabId }),
   reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
   setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
+  setSiteSafety: (enabled) => ipcRenderer.send('rustnet:set-site-safety', Boolean(enabled)),
   setProxy: (cfg) => ipcRenderer.invoke('rustnet:set-proxy', cfg),
   testProxy: (cfg) => ipcRenderer.invoke('rustnet:test-proxy', cfg),
   minimizeWindow: () => ipcRenderer.send('rustnet:window-minimize'),
@@ -24,6 +25,10 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
     ipcRenderer.invoke('rustnet:download-media', { tabId, url, filename }),
   downloadWithYtDlp: (url, title) =>
     ipcRenderer.invoke('rustnet:download-with-ytdlp', { url, title }),
+  turboDownload: (url, filename) =>
+    ipcRenderer.invoke('rustnet:turbo-download', { url, filename }),
+  openDownloadFile: (id, filename) =>
+    ipcRenderer.invoke('rustnet:open-download-file', { id, filename }),
   showDownloadInFolder: (id, filename) =>
     ipcRenderer.invoke('rustnet:show-download-in-folder', { id, filename }),
   openDownloadsFolder: () => ipcRenderer.invoke('rustnet:open-downloads-folder'),

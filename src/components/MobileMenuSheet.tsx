@@ -1,0 +1,241 @@
+import React, { useEffect } from 'react';
+import { useBrowser } from '../context/BrowserContext';
+import type { LangCode } from '../types/rustnet';
+
+export const MobileMenuSheet: React.FC = () => {
+  const {
+    activeTab,
+    mobileMenuOpen,
+    setMobileMenuOpen,
+    addNewTab,
+    navigate,
+    openSettingsTab,
+    goBack,
+    goForward,
+    reloadTab,
+    toggleReaderMode,
+    runSiteAudit,
+    auditRunning,
+    viewportPreset,
+    setViewportPreset,
+    isDark,
+    toggleTheme,
+    lang,
+    setLang,
+    t,
+  } = useBrowser();
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen, setMobileMenuOpen]);
+
+  if (!mobileMenuOpen) return null;
+
+  const canGoBack = activeTab.route === 'web' ? true : activeTab.historyIndex > 0;
+  const canGoForward =
+    activeTab.route === 'web'
+      ? Boolean(activeTab.canWebGoForward)
+      : activeTab.historyIndex < activeTab.history.length - 1;
+
+  const runAndClose = (fn: () => void) => {
+    setMobileMenuOpen(false);
+    fn();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/45 sm:bg-transparent backdrop-blur-[2px] sm:backdrop-blur-none flex items-end sm:items-start justify-center sm:justify-end sm:pt-[88px] sm:pr-3"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menú del navegador"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setMobileMenuOpen(false);
+      }}
+    >
+      <div className="w-full max-w-lg sm:w-[292px] sm:max-w-[292px] rounded-t-3xl sm:rounded-2xl bg-light-surface-container-lowest/98 dark:bg-dark-surface-container/98 backdrop-blur-xl border-t border-x sm:border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-2xl overflow-hidden pb-[calc(16px+env(safe-area-inset-bottom))] sm:pb-3">
+        {/* Drag handle (mobile only) */}
+        <div className="pt-2.5 pb-1 flex justify-center sm:hidden">
+          <div className="w-10 h-1 rounded-full bg-light-outline-variant/80 dark:bg-dark-outline-variant" />
+        </div>
+
+        {/* Firefox Mobile top navigation row */}
+        <div className="px-4 py-2.5 grid grid-cols-4 gap-2 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={() => runAndClose(goBack)}
+            aria-label={t('back')}
+            className="h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-35 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+            <span className="text-[10px] font-medium">{t('back')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={() => runAndClose(goForward)}
+            aria-label={t('forward')}
+            className="h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-35 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
+            <span className="text-[10px] font-medium">{t('forward')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => runAndClose(reloadTab)}
+            aria-label={t('reload')}
+            className="h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
+            <span className="text-[10px] font-medium">{t('reload')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => runAndClose(() => navigate('newtab'))}
+            aria-label={t('home')}
+            className="h-11 rounded-xl flex flex-col items-center justify-center gap-0.5 text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">home</span>
+            <span className="text-[10px] font-medium">{t('home')}</span>
+          </button>
+        </div>
+
+        {/* Actions list */}
+        <div className="px-3 pt-2 max-h-[60vh] overflow-y-auto space-y-1">
+          <div className="grid grid-cols-2 gap-2 pb-1.5">
+            <button
+              type="button"
+              onClick={() => runAndClose(() => addNewTab())}
+              className="h-11 px-3 rounded-xl bg-light-surface-container-high/80 dark:bg-dark-surface-container-high flex items-center gap-2 text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[19px] text-light-primary dark:text-electric-blue" aria-hidden="true">add_box</span>
+              <span className="truncate">Nueva pestaña</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runAndClose(() => addNewTab({ isPrivate: true, route: 'private' }))}
+              className="h-11 px-3 rounded-xl bg-brand-purple/12 flex items-center gap-2 text-[13px] font-semibold text-brand-purple cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">visibility_off</span>
+              <span className="truncate">Privada</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => toggleReaderMode())}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">auto_stories</span>
+            <span className="flex-1 text-left">
+              {activeTab.readerActive || activeTab.route === 'reader' ? t('exitReader') : t('readerMode')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={auditRunning}
+            onClick={() => runAndClose(() => runSiteAudit())}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high disabled:opacity-50 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-electric-blue" aria-hidden="true">troubleshoot</span>
+            <span className="flex-1 text-left">{t('auditAnalyzeBtn')}</span>
+            <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">Video / SEO</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => openSettingsTab('settings-downloads'))}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">download</span>
+            <span className="flex-1 text-left">{t('downloadsTab')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => openSettingsTab('settings-bookmarks'))}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">bookmarks</span>
+            <span className="flex-1 text-left">{t('bookmarksTab')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => openSettingsTab('tools'))}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">handyman</span>
+            <span className="flex-1 text-left">{t('powerTools')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => openSettingsTab('settings-privacy'))}
+            className="w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13.5px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">settings</span>
+            <span className="flex-1 text-left">{t('settings')}</span>
+          </button>
+
+          {/* Responsive Viewport Simulator (desktop only — tucked away cleanly!) */}
+          <div className="hidden sm:flex items-center justify-between gap-2 px-3 py-1.5">
+            <span className="text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Vista
+            </span>
+            <div className="inline-flex items-center rounded-lg border border-light-outline-variant/50 dark:border-dark-outline-variant/70 bg-light-surface-container-low dark:bg-dark-surface-container-low p-0.5">
+              {(['auto', 375, 768, 1280] as const).map((w) => {
+                const active = viewportPreset === w;
+                return (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setViewportPreset(w)}
+                    className={`h-6 px-1.5 rounded text-[10px] font-mono font-semibold cursor-pointer ${
+                      active
+                        ? 'bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary'
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                    }`}
+                  >
+                    {w === 'auto' ? 'Auto' : w}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2 mt-1 border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex items-center justify-between gap-2 px-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="h-9 px-3 rounded-xl bg-light-surface-container-high/80 dark:bg-dark-surface-container-high inline-flex items-center gap-2 text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                {isDark ? 'light_mode' : 'dark_mode'}
+              </span>
+              <span>{isDark ? t('lightMode') : t('darkMode')}</span>
+            </button>
+
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as LangCode)}
+              aria-label={t('languageLabel')}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-high/80 dark:bg-dark-surface-container-high border border-light-outline-variant/50 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+            >
+              <option value="en">EN</option>
+              <option value="es">ES</option>
+              <option value="pt">PT</option>
+              <option value="fr">FR</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

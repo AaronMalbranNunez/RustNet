@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { SearchHeader } from '../components/SearchHeader';
 import { useBrowser } from '../context/BrowserContext';
 import { WEB_RESULTS } from '../data/seedData';
+import { evaluateSiteSafety } from '../utils/siteSafety';
 import {
   detectKnownSites,
   fetchLiveGitHubResults,
@@ -11,8 +12,30 @@ import {
   type LiveSearchResult,
 } from '../utils/webSearch';
 
+const SafetyPill: React.FC<{ url: string; lang: string }> = ({ url, lang }) => {
+  const res = evaluateSiteSafety(url);
+  const label = lang === 'es' ? res.labelEs : res.labelEn;
+  const styles =
+    res.level === 'green'
+      ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+      : res.level === 'yellow'
+      ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30'
+      : 'bg-red-500/12 text-red-600 dark:text-red-400 border-red-500/30';
+  const dot =
+    res.level === 'green' ? 'bg-emerald-500' : res.level === 'yellow' ? 'bg-amber-400' : 'bg-red-500';
+  return (
+    <span
+      title={lang === 'es' ? res.summaryEs : res.summaryEn}
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-sans font-semibold shrink-0 ${styles}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${dot}`} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+};
+
 export const SearchResultsView: React.FC = () => {
-  const { activeTab, navigate, privacy, showToast, currentBlockedCount, lang, t } = useBrowser();
+  const { activeTab, navigate, privacy, showToast, currentBlockedCount, siteSafetyEnabled, lang, t } = useBrowser();
   const q = (activeTab.query || 'rust programming language').trim();
 
   const [liveResults, setLiveResults] = useState<LiveSearchResult[]>([]);
@@ -142,6 +165,9 @@ export const SearchResultsView: React.FC = () => {
                         lock
                       </span>
                       <span className="truncate">{primarySite ? primarySite.domain : safeDirectHref}</span>
+                      {siteSafetyEnabled && (
+                        <SafetyPill url={siteSearchUrl || safeDirectHref || ''} lang={lang} />
+                      )}
                     </div>
                     <h2 className="text-[20px] font-bold font-headline text-light-on-surface dark:text-dark-on-surface mt-0.5">
                       {primarySite ? primarySite.name : new URL(safeDirectHref!).hostname}
@@ -200,6 +226,7 @@ export const SearchResultsView: React.FC = () => {
                         {item.source === 'github' ? 'code' : 'public'}
                       </span>
                       <span className="truncate">{item.displayUrl}</span>
+                      {siteSafetyEnabled && <SafetyPill url={href} lang={lang} />}
                     </div>
                     {item.stars !== undefined && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-amber-600 dark:text-amber-400 shrink-0 tabular-nums">
@@ -239,6 +266,7 @@ export const SearchResultsView: React.FC = () => {
                       lock
                     </span>
                     <span className="truncate">{item.displayUrl}</span>
+                    {siteSafetyEnabled && <SafetyPill url={item.url} lang={lang} />}
                   </div>
                   <button
                     type="button"

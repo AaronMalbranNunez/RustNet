@@ -3,6 +3,7 @@
 const { ipcRenderer, webFrame } = require('electron');
 
 let shieldsEnabled = true;
+let safetyEnabled = true;
 
 function syncMainWorldFlag(enabled) {
   shieldsEnabled = Boolean(enabled);
@@ -13,8 +14,21 @@ function syncMainWorldFlag(enabled) {
   }
 }
 
+function syncSafetyWorldFlag(enabled) {
+  safetyEnabled = Boolean(enabled);
+  try {
+    webFrame.executeJavaScript(`window.__rustnetSafetyEnabled = ${safetyEnabled ? 'true' : 'false'};`);
+  } catch {
+    // ignore if frame torn down
+  }
+}
+
 ipcRenderer.on('rustnet:shields-state', (_event, enabled) => {
   syncMainWorldFlag(enabled);
+});
+
+ipcRenderer.on('rustnet:safety-state', (_event, enabled) => {
+  syncSafetyWorldFlag(enabled);
 });
 
 const host = (typeof location !== 'undefined' && location.hostname) ? location.hostname.toLowerCase() : '';
@@ -457,5 +471,91 @@ if (isYouTube) {
     webFrame.executeJavaScript(ytMainWorldScript);
   } catch {
     // fallback handled by main process
+  }
+}
+
+const isSearchEngine = /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.brave\.com|ecosia\.org|startpage\.com|search\.yahoo\.com)$/i.test(host);
+if (isHttpPage && isSearchEngine) {
+  const safetyScript = `(() => {
+    if (window.__rustnetWotLoaded) return;
+    window.__rustnetWotLoaded = true;
+    if (window.__rustnetSafetyEnabled === undefined) window.__rustnetSafetyEnabled = true;
+
+    const BAD_HOSTS = /(doubleclick\\.net|popads\\.net|popcash\\.net|propellerads\\.com|adsterra\\.com|exoclick\\.com|trafficjunky\\.net|hilltopads\\.com|clickadu\\.com|bet365\\.com|1xbet\\.com|stake\\.com)/i;
+    const RISKY_TLDS = /\\.(tk|ml|ga|cf|gq|top|click|loan|buzz|work|zip|mov|icu|cfd|rest|cam)$/i;
+    const SHORTENERS = /(^|\\.)(bit\\.ly|tinyurl\\.com|t\\.co|is\\.gd|goo\\.gl|rb\\.gy|shorturl\\.at|cutt\\.ly)$/i;
+
+    function rateUrl(raw) {
+      try {
+        const u = new URL(raw, location.href);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        const h = u.hostname.toLowerCase().replace(/^www\\./, '');
+        if (!h || h === location.hostname.replace(/^www\\./, '')) return null;
+        if (BAD_HOSTS.test(h) || u.username || u.password || h.includes('xn--')) {
+          return { level: 'red', color: '#ef4444', title: 'RustNet: Sitio de alto riesgo o rastreo agresivo' };
+        }
+        if (u.protocol === 'http:' || RISKY_TLDS.test(h) || SHORTENERS.test(h) || /^(\\d{1,3}\\.){3}\\d{1,3}$/.test(h)) {
+          return { level: 'yellow', color: '#f59e0b', title: 'RustNet: Precaución (sin HTTPS, acortador o dominio poco confiable)' };
+        }
+        return { level: 'green', color: '#10b981', title: 'RustNet: Sitio seguro (HTTPS)' };
+      } catch {
+        return null;
+      }
+    }
+
+    function annotateResults() {
+      const enabled = window.__rustnetSafetyEnabled !== false;
+      document.querySelectorAll('.rustnet-wot-dot').forEach((d) => {
+        d.style.display = enabled ? 'inline-block' : 'none';
+      });
+      if (!enabled) return;
+
+      const selectors = [
+        'a h3',
+        '.b_algo h2 a',
+        'a[data-testid="result-title-a"]',
+        '.result__a',
+        '.snippet-title a',
+      ];
+      for (const el of document.querySelectorAll(selectors.join(','))) {
+        const link = el.tagName === 'A' ? el : el.closest('a[href]');
+        if (!link || link.dataset.rnWotDone) continue;
+        const href = link.getAttribute('href') || '';
+        if (!href || href.startsWith('#') || href.startsWith('/search')) continue;
+        const verdict = rateUrl(href);
+        if (!verdict) continue;
+        link.dataset.rnWotDone = '1';
+
+        const dot = document.createElement('span');
+        dot.className = 'rustnet-wot-dot';
+        dot.title = verdict.title;
+        dot.setAttribute('aria-label', verdict.title);
+        dot.style.cssText =
+          'display:inline-block;width:9px;height:9px;border-radius:9999px;margin-left:7px;vertical-align:middle;flex-shrink:0;' +
+          'background:' + verdict.color + ';box-shadow:0 0 0 2px rgba(255,255,255,0.28),0 0 6px ' + verdict.color + '88;';
+
+        const target = el.tagName === 'A' ? link : el;
+        target.appendChild(dot);
+      }
+    }
+
+    const start = () => {
+      if (window.__rustnetWotObs) return;
+      const root = document.documentElement || document.body;
+      if (!root) return;
+      const obs = new MutationObserver(annotateResults);
+      obs.observe(root, { childList: true, subtree: true });
+      window.__rustnetWotObs = obs;
+      window.setInterval(annotateResults, 900);
+      annotateResults();
+    };
+    if (document.documentElement) start();
+    else document.addEventListener('DOMContentLoaded', start, { once: true });
+  })();`;
+
+  try {
+    webFrame.executeJavaScript(safetyScript);
+  } catch {
+    // ignore if frame not ready
   }
 }
