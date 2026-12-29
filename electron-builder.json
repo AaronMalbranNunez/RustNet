@@ -16,11 +16,13 @@
     "!node_modules/**/*"
   ],
   "win": {
-    "target": ["nsis"],
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
     "icon": "build/icon.ico",
-    "signAndEditExecutable": true,
-    "forceCodeSigning": false,
-    "sign": null,
     "artifactName": "RustNet-Browser-Setup-${version}.exe"
   },
   "nsis": {
