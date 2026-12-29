@@ -27,17 +27,19 @@ jobs:
       - name: Build web UI (relative paths for Electron)
         run: npx vite build --base=./
 
-      - name: Generate App Icon
+      - name: Generate App Icon (.ico & .png)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
-          node -e '
-            const fs = require("fs");
-            if (fs.existsSync("public/pwa-512x512.png")) {
-              fs.copyFileSync("public/pwa-512x512.png", "build/icon.png");
-              fs.copyFileSync("public/pwa-512x512.png", "build/icon.ico");
-            }
-          '
+          python -m pip install --quiet pillow
+          python -c "
+          from PIL import Image
+          import os
+          if os.path.exists('public/pwa-512x512.png'):
+              img = Image.open('public/pwa-512x512.png').convert('RGBA')
+              img.save('build/icon.png')
+              img.save('build/icon.ico', format='ICO', sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+          "
 
       - name: Package Windows Setup (.exe)
         env:
