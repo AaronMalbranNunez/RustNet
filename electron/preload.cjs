@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
   setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
   setSiteSafety: (enabled) => ipcRenderer.send('rustnet:set-site-safety', Boolean(enabled)),
+  setLang: (lang) => ipcRenderer.send('rustnet:set-lang', String(lang || 'es')),
+  inspectAt: (x, y) => ipcRenderer.send('rustnet:inspect-at', { x, y }),
   setProxy: (cfg) => ipcRenderer.invoke('rustnet:set-proxy', cfg),
   testProxy: (cfg) => ipcRenderer.invoke('rustnet:test-proxy', cfg),
   minimizeWindow: () => ipcRenderer.send('rustnet:window-minimize'),
@@ -57,5 +59,10 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('rustnet:download-update', listener);
     return () => ipcRenderer.removeListener('rustnet:download-update', listener);
+  },
+  onContextAction: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('rustnet:context-action', listener);
+    return () => ipcRenderer.removeListener('rustnet:context-action', listener);
   },
 });

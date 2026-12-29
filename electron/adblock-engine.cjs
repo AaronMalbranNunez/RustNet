@@ -562,13 +562,18 @@ function shouldBlockRequest(details) {
     return false;
   }
 
-  // Match built-in list OR live-synced 70k+ hosts blocklist
-  if (matchDomainSet(host)) {
+  // Known ad / tracker / popunder URL paths
+  if (AD_PATH_RE.test(rawUrl)) {
     return true;
   }
 
-  // Known ad / tracker / popunder URL paths
-  if (AD_PATH_RE.test(rawUrl)) {
+  // Protect core search, auth, static, and challenge scripts from remote hosts false positives
+  if (/(^|\.)(www\.google\.[a-z.]+|accounts\.google\.com|consent\.google\.com|ogs\.google\.com|apis\.google\.com|gstatic\.com|recaptcha\.net|challenges\.cloudflare\.com|hcaptcha\.com)$/i.test(host)) {
+    return false;
+  }
+
+  // Match built-in list OR live-synced 70k+ hosts blocklist
+  if (matchDomainSet(host)) {
     return true;
   }
 

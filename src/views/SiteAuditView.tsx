@@ -543,16 +543,6 @@ export const SiteAuditView: React.FC = () => {
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
                           <span>{t('copy')}</span>
                         </button>
-                        {vid.format === 'YOUTUBE' && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyYtDlpCommand(vid.url)}
-                            className="h-8 px-2.5 rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">terminal</span>
-                            <span>yt-dlp</span>
-                          </button>
-                        )}
                         {canRunYtDlp && (
                           <button
                             type="button"
@@ -561,10 +551,10 @@ export const SiteAuditView: React.FC = () => {
                             className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-105 disabled:opacity-60 cursor-pointer"
                           >
                             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
-                            <span>{ytDlpBusyUrl === vid.url ? 'Preparando...' : 'Descargar video'}</span>
+                            <span>{ytDlpBusyUrl === vid.url ? 'Preparando MP4...' : 'Descargar MP4'}</span>
                           </button>
                         )}
-                        {vid.format !== 'SABR' && (
+                        {vid.format !== 'SABR' && (!canRunYtDlp || !vid.isEmbed) && (
                           <button
                             type="button"
                             onClick={() => (vid.isEmbed ? openWebUrl(vid.url, { newTab: true }) : handleDownloadMedia(vid))}

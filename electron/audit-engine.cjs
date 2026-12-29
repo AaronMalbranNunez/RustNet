@@ -606,12 +606,14 @@ function getAuditScript() {
     };
 
     const sanitizeFile = (s) => String(s || 'video').replace(/[\\\\/:*?"<>|]+/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 64) || 'video';
+    const isRawYtChunk = (u) => /googlevideo\\.com\\/videoplayback/i.test(u);
 
     const addVideo = (rawUrl, source, sizeBytes, dimensions, isEmbed, opts) => {
       const url = absUrl(rawUrl);
       if (!url || videoMap.has(url) || videoMap.size >= 45) return;
       if (url.includes('googlevideo.com') && /mime(=|%3D)audio/i.test(url)) return;
       const o = opts || {};
+      if (isRawYtChunk(url) && !o.allowDirectYt) return;
       videoMap.set(url, {
         kind: 'video',
         url,
@@ -694,7 +696,31 @@ function getAuditScript() {
       const vd = (pr && pr.videoDetails) || {};
       const cleanTitle = sanitizeFile(vd.title || document.title.replace(/\\s*-\\s*YouTube$/i, '') || ('youtube-' + (vidId || 'video')));
       const sd = (pr && pr.streamingData) || {};
-      let addedDirect = 0;
+
+      if (vidId) {
+        const watchUrl = 'https://www.youtube.com/watch?v=' + vidId;
+        addVideo(watchUrl, 'youtube', 0, undefined, true, {
+          filename: cleanTitle + '.mp4',
+          format: 'YOUTUBE',
+          note: 'Descarga completa en un solo archivo .mp4 (video + audio en la mejor calidad disponible).',
+        });
+      }
+
+      if (Array.isArray(sd.formats)) {
+        for (const f of sd.formats) {
+          if (f && f.url && !/[?&]sabr=1(&|$)/i.test(f.url)) {
+            const q = f.qualityLabel || (f.height ? f.height + 'p' : '');
+            const dims = f.width && f.height ? f.width + '×' + f.height : (q || undefined);
+            addVideo(f.url, 'youtube', Number(f.contentLength || 0) || 0, dims, false, {
+              allowDirectYt: true,
+              filename: cleanTitle + (q ? ' (' + q + ')' : '') + '.mp4',
+              format: 'MP4',
+              referer: 'https://www.youtube.com/',
+              note: 'MP4 directo (video + audio incluidos, enlace temporal).',
+            });
+          }
+        }
+      }
 
       if (sd.hlsManifestUrl) {
         addVideo(sd.hlsManifestUrl, 'youtube', 0, 'LIVE', false, {
@@ -702,58 +728,8 @@ function getAuditScript() {
           format: 'M3U8',
           referer: 'https://www.youtube.com/',
         });
-        addedDirect++;
       }
 
-      if (Array.isArray(sd.formats)) {
-        for (const f of sd.formats) {
-          if (f && f.url) {
-            const ext = /webm/i.test(f.mimeType || '') ? 'webm' : 'mp4';
-            const q = f.qualityLabel || (f.height ? f.height + 'p' : '');
-            const dims = f.width && f.height ? f.width + '×' + f.height : (q || undefined);
-            addVideo(f.url, 'youtube', Number(f.contentLength || 0) || 0, dims, false, {
-              filename: cleanTitle + (q ? ' (' + q + ')' : '') + '.' + ext,
-              format: ext.toUpperCase(),
-              referer: 'https://www.youtube.com/',
-              note: 'Stream directo con audio y video (el enlace puede caducar en unos minutos).',
-            });
-            addedDirect++;
-          }
-        }
-      }
-
-      if (Array.isArray(sd.adaptiveFormats)) {
-        const seenQ = new Set();
-        const videos = sd.adaptiveFormats
-          .filter((f) => f && f.url && /^video\\//i.test(f.mimeType || ''))
-          .sort((a, b) => (b.height || 0) - (a.height || 0));
-        for (const f of videos) {
-          const q = f.qualityLabel || (f.height ? f.height + 'p' : '');
-          const ext = /webm/i.test(f.mimeType || '') ? 'webm' : 'mp4';
-          const key = q + '-' + ext;
-          if (seenQ.has(key) || seenQ.size >= 4) continue;
-          seenQ.add(key);
-          const dims = f.width && f.height ? f.width + '×' + f.height : (q || undefined);
-          addVideo(f.url, 'youtube', Number(f.contentLength || 0) || 0, dims, false, {
-            filename: cleanTitle + (q ? ' (' + q + ' video)' : '') + '.' + ext,
-            format: ext.toUpperCase(),
-            referer: 'https://www.youtube.com/',
-            note: 'Pista HD de solo video (sin audio). Para video + audio usá el enlace de YouTube con yt-dlp.',
-          });
-          addedDirect++;
-        }
-      }
-
-      if (vidId) {
-        const watchUrl = 'https://www.youtube.com/watch?v=' + vidId;
-        addVideo(watchUrl, 'youtube', 0, undefined, true, {
-          filename: cleanTitle,
-          format: 'YOUTUBE',
-          note: addedDirect > 0
-            ? 'Enlace principal del video (pulsá "Descargar video" para video + audio en máxima calidad).'
-            : 'YouTube cifra la descarga directa (SABR). Pulsá "Descargar video" en PC: RustNet prepara el motor automáticamente sin usar CMD.',
-        });
-      }
       if (vd.thumbnail && Array.isArray(vd.thumbnail.thumbnails) && vd.thumbnail.thumbnails.length > 0) {
         const best = vd.thumbnail.thumbnails[vd.thumbnail.thumbnails.length - 1];
         if (best && best.url) addImage(best.url, 'dom', 0, best.width && best.height ? best.width + '×' + best.height : undefined);

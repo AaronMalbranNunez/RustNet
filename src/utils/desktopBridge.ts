@@ -34,6 +34,8 @@ export interface RustNetDesktopBridge {
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
   setSiteSafety?: (enabled: boolean) => void;
+  setLang?: (lang: string) => void;
+  inspectAt?: (x: number, y: number) => void;
   setProxy: (cfg: {
     enabled: boolean;
     protocol: 'socks5' | 'http' | 'https';
@@ -100,6 +102,9 @@ export interface RustNetDesktopBridge {
   onOpenUrlInNewTab: (cb: (payload: { url: string; isPrivate: boolean }) => void) => () => void;
   onExitWebView: (cb: (payload: { tabId: string }) => void) => () => void;
   onDownloadUpdate: (cb: (payload: DesktopDownloadUpdate) => void) => () => void;
+  onContextAction?: (
+    cb: (payload: { action: 'bookmark' | 'audit' | 'toast'; tabId?: string; url?: string; title?: string; message?: string }) => void
+  ) => () => void;
 }
 
 declare global {

@@ -1,14 +1,29 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
 const http = require('http');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
+
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+try {
+  const baseUa = String(app.userAgentFallback || '');
+  if (baseUa) {
+    app.userAgentFallback = baseUa
+      .replace(/\sElectron\/[^\s]+/gi, '')
+      .replace(/\srustnet-browser\/[^\s]+/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+} catch {}
+
+let currentUiLang = 'es';
 
 const activeYtDlpProcs = new Map();
 const activeTurboDownloads = new Map();
 let ytDlpInstallPromise = null;
+let ffmpegInstallPromise = null;
 
 function isSafeYouTubeUrl(raw) {
   try {
@@ -92,6 +107,155 @@ function resolveYtDlpBinary() {
     if (fs.existsSync(c)) return c;
   }
   return 'yt-dlp';
+}
+
+function getFfmpegBinaryName() {
+  return process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+}
+
+function getLocalFfmpegPath() {
+  try {
+    return path.join(app.getPath('userData'), 'bin', getFfmpegBinaryName());
+  } catch {
+    return '';
+  }
+}
+
+function resolveFfmpegBinary() {
+  const local = getLocalFfmpegPath();
+  if (local && fs.existsSync(local)) return local;
+
+  const candidates = [];
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || '';
+    const userProfile = process.env.USERPROFILE || '';
+    if (localAppData) {
+      candidates.push(path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'));
+    }
+    if (userProfile) {
+      candidates.push(path.join(userProfile, 'scoop', 'shims', 'ffmpeg.exe'));
+    }
+    candidates.push('C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe');
+    candidates.push('C:\\ffmpeg\\bin\\ffmpeg.exe');
+  } else {
+    candidates.push('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg');
+  }
+
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+
+  try {
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
+    const out = execFileSync(cmd, ['ffmpeg'], { encoding: 'utf8', windowsHide: true, timeout: 3000 });
+    const first = String(out || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+    if (first && fs.existsSync(first)) return first;
+  } catch {
+    // not in PATH
+  }
+  return '';
+}
+
+function ensureFfmpegBinary() {
+  const existing = resolveFfmpegBinary();
+  if (existing) return Promise.resolve(existing);
+  if (process.platform !== 'win32') return Promise.resolve('');
+  const local = getLocalFfmpegPath();
+  if (!local) return Promise.resolve('');
+  if (ffmpegInstallPromise) return ffmpegInstallPromise;
+
+  const binDir = path.dirname(local);
+  const zipPath = path.join(binDir, 'ffmpeg-release.zip');
+  const dlUrl = 'https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip';
+  const setupId = 'rustnet-ffmpeg-setup';
+  const setupName = 'Conversor MP4 HD (solo primera vez)';
+
+  ffmpegInstallPromise = (async () => {
+    fs.mkdirSync(binDir, { recursive: true });
+    sendToRenderer('rustnet:download-update', {
+      id: setupId,
+      filename: setupName,
+      url: dlUrl,
+      domain: 'github.com',
+      totalMb: 90,
+      downloadedMb: 0,
+      status: 'downloading',
+    });
+
+    try {
+      await downloadHttpsToFile(dlUrl, zipPath, (received, total) => {
+        sendToRenderer('rustnet:download-update', {
+          id: setupId,
+          filename: setupName,
+          url: dlUrl,
+          domain: 'github.com',
+          totalMb: total > 0 ? Number((total / (1024 * 1024)).toFixed(1)) : 90,
+          downloadedMb: Number((received / (1024 * 1024)).toFixed(1)),
+          status: 'downloading',
+        });
+      });
+
+      const extractWithTar = () =>
+        new Promise((res, rej) => {
+          const p = spawn(
+            'tar.exe',
+            ['-xf', zipPath, '-C', binDir, '--strip-components=2', 'ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe'],
+            { shell: false, windowsHide: true }
+          );
+          p.once('error', rej);
+          p.once('close', (code) => (code === 0 && fs.existsSync(local) ? res(local) : rej(new Error('tar failed'))));
+        });
+
+      const extractWithPs = () =>
+        new Promise((res, rej) => {
+          const tmpExtract = path.join(binDir, 'ffmpeg-tmp-extract');
+          fs.rmSync(tmpExtract, { recursive: true, force: true });
+          const psCmd = `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${tmpExtract.replace(/'/g, "''")}' -Force; $f = Get-ChildItem -Path '${tmpExtract.replace(/'/g, "''")}' -Filter 'ffmpeg.exe' -Recurse | Select-Object -First 1; if ($f) { Copy-Item -LiteralPath $f.FullName -Destination '${local.replace(/'/g, "''")}' -Force }`;
+          const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+            shell: false,
+            windowsHide: true,
+          });
+          p.once('error', rej);
+          p.once('close', (code) => {
+            fs.rmSync(tmpExtract, { recursive: true, force: true });
+            if (code === 0 && fs.existsSync(local)) res(local);
+            else rej(new Error('powershell extract failed'));
+          });
+        });
+
+      await extractWithTar().catch(() => extractWithPs());
+      fs.unlink(zipPath, () => {});
+
+      const sizeMb = Number((fs.statSync(local).size / (1024 * 1024)).toFixed(1));
+      sendToRenderer('rustnet:download-update', {
+        id: setupId,
+        filename: setupName,
+        url: dlUrl,
+        domain: 'github.com',
+        totalMb: sizeMb,
+        downloadedMb: sizeMb,
+        status: 'completed',
+        savePath: local,
+      });
+      return local;
+    } catch {
+      fs.unlink(zipPath, () => {});
+      sendToRenderer('rustnet:download-update', {
+        id: setupId,
+        filename: setupName,
+        url: dlUrl,
+        domain: 'github.com',
+        totalMb: 0,
+        downloadedMb: 0,
+        status: 'cancelled',
+      });
+      return '';
+    } finally {
+      ffmpegInstallPromise = null;
+    }
+  })();
+
+  return ffmpegInstallPromise;
 }
 
 function downloadHttpsToFile(url, destPath, onProgress, redirectsLeft = 6) {
@@ -256,11 +420,17 @@ function parseSizeToMb(val, unit) {
 }
 
 function sanitizeDownloadTitle(raw) {
-  return String(raw || 'youtube-video')
+  const cleaned = String(raw || 'youtube-video')
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 100) || 'youtube-video';
+    .trim();
+  if (!cleaned) return 'youtube-video';
+  const ext = path.extname(cleaned);
+  if (ext && ext.length <= 10) {
+    const base = cleaned.slice(0, -ext.length).trim().slice(0, 100 - ext.length).trim() || 'youtube-video';
+    return `${base}${ext}`;
+  }
+  return cleaned.slice(0, 100) || 'youtube-video';
 }
 
 const {
@@ -404,6 +574,7 @@ function wireSessionShields(targetSession, isPrivate) {
   wiredSessions.add(targetSession);
 
   const pendingDownloadReferers = new Map();
+  const pendingDownloadNames = new Map();
   const VIDEO_URL_RE = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)|\/videoplayback(\?|\/|$)|\/hls\/|\/playlist\.(m3u8|mpd)|\/master\.(m3u8|mpd)|mime=video|mime%3Dvideo/i;
   const SEGMENT_RE = /\.(ts|m4s|vtt|srt|key)(\?|#|$)/i;
   const EMBED_HOST_RE = /(jkanime\.net\/(um|c|jk|jkplayer)|streamwish|filemoon|mp4upload|doodstream|dood\.|voe\.sx|streamtape|mixdrop|ok\.ru\/videoembed|vidhide|luluvdo|yourupload|uqload|mega\.nz\/embed|youtube\.com\/embed|youtube-nocookie\.com\/embed|player\.vimeo\.com|dailymotion\.com\/embed)/i;
@@ -546,18 +717,38 @@ function wireSessionShields(targetSession, isPrivate) {
     });
   }
 
-  // Forward saved Referer header on downloads so streaming CDNs don't reply 403
+  // Forward saved Referer header on downloads and sanitize Client Hints / UA so Google Search never flags Electron
   targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const requestHeaders = { ...details.requestHeaders };
+    const chromeVer = process.versions.chrome || '130.0.0.0';
+    const chromeMajor = chromeVer.split('.')[0] || '130';
+    const cleanChUa = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not?A_Brand";v="99"`;
+    const cleanChFull = `"Chromium";v="${chromeVer}", "Google Chrome";v="${chromeVer}", "Not?A_Brand";v="99.0.0.0"`;
+
+    for (const key of Object.keys(requestHeaders)) {
+      const lower = key.toLowerCase();
+      const val = String(requestHeaders[key] || '');
+      if (lower === 'sec-ch-ua' && /electron|rustnet/i.test(val)) {
+        requestHeaders[key] = cleanChUa;
+      } else if (lower === 'sec-ch-ua-full-version-list' && /electron|rustnet/i.test(val)) {
+        requestHeaders[key] = cleanChFull;
+      } else if (lower === 'user-agent' && (/electron\//i.test(val) || /rustnet-browser\//i.test(val))) {
+        requestHeaders[key] = val
+          .replace(/\sElectron\/[^\s]+/gi, '')
+          .replace(/\srustnet-browser\/[^\s]+/gi, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+      }
+    }
+
     const savedReferer = pendingDownloadReferers.get(details.url);
     if (savedReferer) {
-      const requestHeaders = { ...details.requestHeaders, Referer: savedReferer };
+      requestHeaders.Referer = savedReferer;
       try {
         requestHeaders.Origin = new URL(savedReferer).origin;
       } catch {}
-      callback({ requestHeaders });
-      return;
     }
-    callback({ requestHeaders: details.requestHeaders });
+    callback({ requestHeaders });
   });
 
   // Block ads, trackers, analytics, and popunder networks across all sites, AND sniff cached/early video streams
@@ -645,18 +836,46 @@ function wireSessionShields(targetSession, isPrivate) {
     callback({ cancel: false });
   });
 
-  // Expose helper to register Referer before calling downloadURL
+  // Expose helpers to register Referer and desired filename before calling downloadURL
   targetSession.__rustnetSetDownloadReferer = (url, referer) => {
     if (!url || !referer) return;
     pendingDownloadReferers.set(url, referer);
     setTimeout(() => pendingDownloadReferers.delete(url), 60000);
   };
 
+  targetSession.__rustnetSetDownloadName = (url, desiredName) => {
+    if (!url || !desiredName) return;
+    pendingDownloadNames.set(url, desiredName);
+    setTimeout(() => pendingDownloadNames.delete(url), 60000);
+  };
+
   // Real download progress bridged back to RustNet Downloads view
   targetSession.on('will-download', (_event, item) => {
     const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const filename = item.getFilename();
     const url = item.getURL();
+    let filename = item.getFilename();
+    const forcedName = pendingDownloadNames.get(url) || pendingDownloadNames.get(normalizeVideoUrl(url));
+    if (forcedName) {
+      pendingDownloadNames.delete(url);
+      pendingDownloadNames.delete(normalizeVideoUrl(url));
+      filename = sanitizeDownloadTitle(forcedName);
+      if (!path.extname(filename) && (url.includes('googlevideo.com') || /mime=video/i.test(url))) {
+        filename = `${filename}.mp4`;
+      }
+      try {
+        item.setSavePath(uniqueDownloadPath(app.getPath('downloads'), filename));
+      } catch {}
+    } else if (
+      url.includes('googlevideo.com') &&
+      (!path.extname(filename) || /^vide[o]?playback/i.test(filename))
+    ) {
+      const mimeExt = /mime(=|%3D)video%2Fwebm/i.test(url) ? '.webm' : '.mp4';
+      filename = `youtube-video${mimeExt}`;
+      try {
+        item.setSavePath(uniqueDownloadPath(app.getPath('downloads'), filename));
+      } catch {}
+    }
+
     let domain = 'download';
     try {
       domain = new URL(url).hostname;
@@ -803,8 +1022,13 @@ function getOrCreateTabView(tabId, isPrivate) {
     },
   });
 
-  // Use a standard modern Chrome User-Agent so sites like YouTube/Google render normally
-  const cleanUA = view.webContents.getUserAgent().replace(/\sElectron\/[^\s]+/i, '');
+  // Use a standard modern Chrome User-Agent so sites like YouTube/Google render without CAPTCHA challenges
+  const cleanUA = view.webContents
+    .getUserAgent()
+    .replace(/\sElectron\/[^\s]+/gi, '')
+    .replace(/\srustnet-browser\/[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
   view.webContents.setUserAgent(cleanUA);
 
   const entry = {
@@ -902,6 +1126,173 @@ function getOrCreateTabView(tabId, isPrivate) {
     exitHtmlFullscreen(tabId);
   });
 
+  // Classic browser right-click context menu on real webpages
+  wc.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed() || wc.isDestroyed()) return;
+    const isEs = currentUiLang === 'es';
+    const template = [];
+
+    if (params.isEditable) {
+      template.push(
+        { label: isEs ? 'Deshacer' : 'Undo', accelerator: 'CmdOrCtrl+Z', enabled: params.editFlags.canUndo, click: () => wc.undo() },
+        { label: isEs ? 'Rehacer' : 'Redo', accelerator: 'CmdOrCtrl+Y', enabled: params.editFlags.canRedo, click: () => wc.redo() },
+        { type: 'separator' },
+        { label: isEs ? 'Cortar' : 'Cut', accelerator: 'CmdOrCtrl+X', enabled: params.editFlags.canCut, click: () => wc.cut() },
+        { label: isEs ? 'Copiar' : 'Copy', accelerator: 'CmdOrCtrl+C', enabled: params.editFlags.canCopy, click: () => wc.copy() },
+        { label: isEs ? 'Pegar' : 'Paste', accelerator: 'CmdOrCtrl+V', enabled: params.editFlags.canPaste, click: () => wc.paste() },
+        { label: isEs ? 'Seleccionar todo' : 'Select All', accelerator: 'CmdOrCtrl+A', enabled: params.editFlags.canSelectAll, click: () => wc.selectAll() },
+        { type: 'separator' }
+      );
+    }
+
+    const safeLink = params.linkURL ? safeHttpUrl(params.linkURL) : null;
+    if (safeLink) {
+      template.push(
+        {
+          label: isEs ? 'Abrir enlace en una pestaña nueva' : 'Open link in new tab',
+          click: () => sendToRenderer('rustnet:open-url-in-new-tab', { url: safeLink, isPrivate }),
+        },
+        {
+          label: isEs ? 'Abrir enlace en pestaña privada' : 'Open link in private tab',
+          click: () => sendToRenderer('rustnet:open-url-in-new-tab', { url: safeLink, isPrivate: true }),
+        },
+        {
+          label: isEs ? 'Copiar dirección del enlace' : 'Copy link address',
+          click: () => clipboard.writeText(params.linkURL),
+        },
+        {
+          label: isEs ? 'Guardar enlace como...' : 'Save link as...',
+          click: () => wc.downloadURL(safeLink),
+        },
+        { type: 'separator' }
+      );
+    }
+
+    const safeMedia = params.srcURL ? safeHttpUrl(params.srcURL) : null;
+    if (params.mediaType === 'image' && safeMedia) {
+      template.push(
+        {
+          label: isEs ? 'Abrir imagen en pestaña nueva' : 'Open image in new tab',
+          click: () => sendToRenderer('rustnet:open-url-in-new-tab', { url: safeMedia, isPrivate }),
+        },
+        {
+          label: isEs ? 'Guardar imagen como...' : 'Save image as...',
+          click: () => wc.downloadURL(safeMedia),
+        },
+        {
+          label: isEs ? 'Copiar dirección de la imagen' : 'Copy image address',
+          click: () => clipboard.writeText(params.srcURL),
+        },
+        { type: 'separator' }
+      );
+    } else if ((params.mediaType === 'video' || params.mediaType === 'audio') && safeMedia) {
+      template.push(
+        {
+          label: isEs ? 'Guardar multimedia como...' : 'Save media as...',
+          click: () => wc.downloadURL(safeMedia),
+        },
+        {
+          label: isEs ? 'Copiar dirección del multimedia' : 'Copy media address',
+          click: () => clipboard.writeText(params.srcURL),
+        },
+        { type: 'separator' }
+      );
+    }
+
+    const sel = (params.selectionText || '').trim();
+    if (sel && !params.isEditable) {
+      const shortSel = sel.length > 26 ? `${sel.slice(0, 26)}…` : sel;
+      template.push(
+        { label: isEs ? 'Copiar' : 'Copy', accelerator: 'CmdOrCtrl+C', click: () => wc.copy() },
+        {
+          label: isEs ? `Buscar "${shortSel}" en la web` : `Search web for "${shortSel}"`,
+          click: () =>
+            sendToRenderer('rustnet:open-url-in-new-tab', {
+              url: `https://www.google.com/search?q=${encodeURIComponent(sel)}`,
+              isPrivate,
+            }),
+        },
+        { type: 'separator' }
+      );
+    }
+
+    const canBack = wc.navigationHistory ? wc.navigationHistory.canGoBack() : wc.canGoBack();
+    const canFwd = wc.navigationHistory ? wc.navigationHistory.canGoForward() : wc.canGoForward();
+    const pageUrl = wc.getURL() || entry.url || '';
+    const langLabels = { es: 'Español', en: 'English', pt: 'Português', fr: 'Français' };
+    const targetLangLabel = langLabels[currentUiLang] || 'Español';
+
+    template.push(
+      { label: isEs ? 'Atrás' : 'Back', enabled: canBack, click: () => (wc.navigationHistory ? wc.navigationHistory.goBack() : wc.goBack()) },
+      { label: isEs ? 'Adelante' : 'Forward', enabled: canFwd, click: () => (wc.navigationHistory ? wc.navigationHistory.goForward() : wc.goForward()) },
+      { label: isEs ? 'Volver a cargar' : 'Reload', accelerator: 'CmdOrCtrl+R', click: () => wc.reload() },
+      { type: 'separator' },
+      {
+        label: isEs ? 'Guardar como...' : 'Save as...',
+        accelerator: 'CmdOrCtrl+S',
+        click: async () => {
+          try {
+            const safeBase = sanitizeDownloadTitle(wc.getTitle() || 'pagina') + '.html';
+            const res = await dialog.showSaveDialog(mainWindow, {
+              defaultPath: path.join(app.getPath('downloads'), safeBase),
+              filters: [
+                { name: 'Página web completa', extensions: ['html', 'htm'] },
+                { name: 'Solo HTML', extensions: ['html'] },
+              ],
+            });
+            if (!res.canceled && res.filePath) {
+              await wc.savePage(res.filePath, 'HTMLComplete');
+              sendToRenderer('rustnet:context-action', {
+                action: 'toast',
+                message: isEs ? `Página guardada: ${path.basename(res.filePath)}` : `Saved page: ${path.basename(res.filePath)}`,
+              });
+            }
+          } catch {}
+        },
+      },
+      {
+        label: isEs ? `Traducir al ${targetLangLabel}` : `Translate to ${targetLangLabel}`,
+        enabled: Boolean(safeHttpUrl(pageUrl)),
+        click: () => {
+          const safePage = safeHttpUrl(pageUrl);
+          if (!safePage) return;
+          const tl = currentUiLang || 'es';
+          wc.loadURL(`https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(tl)}&u=${encodeURIComponent(safePage)}`);
+        },
+      },
+      {
+        label: isEs ? 'Guardar en Favoritos (★)' : 'Save to Favorites (★)',
+        click: () =>
+          sendToRenderer('rustnet:context-action', {
+            action: 'bookmark',
+            tabId,
+            url: pageUrl,
+            title: wc.getTitle() || pageUrl,
+          }),
+      },
+      {
+        label: isEs ? 'Imprimir...' : 'Print...',
+        accelerator: 'CmdOrCtrl+P',
+        click: () => wc.print({ printBackground: true }),
+      },
+      { type: 'separator' },
+      {
+        label: isEs ? 'Analizar página (Media / SEO)' : 'Analyze Page (Media / SEO)',
+        click: () => sendToRenderer('rustnet:context-action', { action: 'audit', tabId }),
+      },
+      {
+        label: isEs ? 'Inspeccionar' : 'Inspect',
+        accelerator: 'CmdOrCtrl+Shift+I',
+        click: () => {
+          wc.inspectElement(params.x, params.y);
+        },
+      }
+    );
+
+    const menu = Menu.buildFromTemplate(template);
+    menu.popup({ window: mainWindow });
+  });
+
   // Block ad/popunder popups (including rotating cross-origin popunder storms on streaming sites)
   wc.setWindowOpenHandler(({ url }) => {
     const safe = safeHttpUrl(url);
@@ -997,6 +1388,9 @@ ipcMain.on('rustnet:sync-tab', (_event, { tabId, visible, pauseMedia }) => {
   activeTabId = tabId;
   currentViewVisible = Boolean(visible) && tabViews.has(tabId);
   layoutActiveView();
+  if (!currentViewVisible && !overlayOpen && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.focus();
+  }
 });
 
 ipcMain.handle('rustnet:set-proxy', async (_event, cfg) => {
@@ -1123,6 +1517,18 @@ ipcMain.on('rustnet:set-site-safety', (_event, enabled) => {
   }
 });
 
+ipcMain.on('rustnet:set-lang', (_event, langCode) => {
+  if (typeof langCode === 'string' && langCode.trim()) {
+    currentUiLang = langCode.trim().toLowerCase();
+  }
+});
+
+ipcMain.on('rustnet:inspect-at', (_event, { x, y }) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.inspectElement(Math.round(Number(x) || 0), Math.round(Number(y) || 0));
+  }
+});
+
 // Site Audit & Responsive Viewport Simulator IPC handlers
 ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
   const entry = tabViews.get(tabId);
@@ -1135,22 +1541,17 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
       if (!report.media) report.media = { videos: [], images: [] };
       const videos = Array.isArray(report.media.videos) ? report.media.videos : [];
       const existing = new Set(videos.map((v) => v.url));
-      const hasYouTubeItem = videos.some((v) => v.source === 'youtube' || v.format === 'YOUTUBE');
-      let addedDirectGv = false;
+      const pageUrl = entry.view.webContents.getURL() || entry.url || '';
+      const isYtPage = isYouTubeHost(pageUrl);
+      const hasYouTubeItem = isYtPage || videos.some((v) => v.source === 'youtube' || v.format === 'YOUTUBE');
       for (const item of entry.detectedMedia.values()) {
         if (existing.has(item.url)) continue;
-        // Hide raw unplayable SABR binary chunks when the clean YouTube watch/direct entry is already present
-        if (item.isSabr && hasYouTubeItem) continue;
-        if (!item.isSabr && item.url && item.url.includes('googlevideo.com')) addedDirectGv = true;
+        // On YouTube, hide raw googlevideo/videoplayback byte-range & SABR chunk noise
+        if (hasYouTubeItem && (item.isSabr || (item.url && item.url.includes('googlevideo.com/videoplayback')))) {
+          continue;
+        }
         videos.push(item);
         existing.add(item.url);
-      }
-      if (addedDirectGv) {
-        for (const v of videos) {
-          if (v.format === 'YOUTUBE' && v.note && v.note.includes('SABR')) {
-            v.note = 'Enlace principal del video (pulsá "Descargar video" para video + audio en máxima calidad).';
-          }
-        }
       }
       report.media.videos = videos;
     }
@@ -1160,54 +1561,92 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
   }
 });
 
-ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
-  const safe = safeHttpUrl(url);
+function cleanMediaDownloadUrl(raw) {
+  const safe = safeHttpUrl(raw);
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    if (u.hostname.endsWith('googlevideo.com') && u.pathname.includes('videoplayback')) {
+      u.searchParams.delete('range');
+      u.searchParams.delete('rn');
+      u.searchParams.delete('rbuf');
+      u.searchParams.delete('ump');
+      u.searchParams.delete('sabr');
+      return u.toString();
+    }
+  } catch {}
+  return safe;
+}
+
+ipcMain.handle('rustnet:download-media', async (_event, { tabId, url, filename }) => {
+  const safe = cleanMediaDownloadUrl(url);
   if (!safe) return { ok: false, error: 'Invalid media URL' };
   try {
     const entry = tabViews.get(tabId);
-    if (entry && !entry.view.webContents.isDestroyed()) {
-      const detected = entry.detectedMedia?.get(safe);
-      const isGv = safe.includes('googlevideo.com');
-      const ref = isGv
-        ? 'https://www.youtube.com/'
-        : (detected?.referer || entry.view.webContents.getURL() || entry.url);
-      if (ref && typeof entry.view.webContents.session.__rustnetSetDownloadReferer === 'function') {
-        entry.view.webContents.session.__rustnetSetDownloadReferer(safe, ref);
-      }
-      entry.view.webContents.downloadURL(safe);
-    } else if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.downloadURL(safe);
-    } else {
-      return { ok: false, error: 'No window available' };
+    const desiredName = filename ? String(filename).trim() : '';
+    const wc =
+      entry && !entry.view.webContents.isDestroyed()
+        ? entry.view.webContents
+        : mainWindow && !mainWindow.isDestroyed()
+          ? mainWindow.webContents
+          : null;
+    if (!wc) return { ok: false, error: 'No window available' };
+
+    const detected = entry?.detectedMedia?.get(safe);
+    const isGv = safe.includes('googlevideo.com');
+    const ref = isGv
+      ? 'https://www.youtube.com/'
+      : (detected?.referer || (entry ? wc.getURL() || entry.url : ''));
+    if (ref && typeof wc.session.__rustnetSetDownloadReferer === 'function') {
+      wc.session.__rustnetSetDownloadReferer(safe, ref);
     }
+    if (desiredName && typeof wc.session.__rustnetSetDownloadName === 'function') {
+      wc.session.__rustnetSetDownloadName(safe, desiredName);
+    }
+    wc.downloadURL(safe);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
 });
 
-function runYtDlpDownload(bin, safeUrl, title) {
+function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) {
   const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
   const downloadsDir = app.getPath('downloads');
-  const cleanTitle = sanitizeDownloadTitle(title);
+  const cleanTitle = sanitizeDownloadTitle(String(title || '').replace(/\.(mp4|webm|mkv)$/i, ''));
   const displayFilename = `${cleanTitle}.mp4`;
   const id = `ytdlp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const outputTemplate = path.join(downloadsDir, '%(title).120s.%(ext)s');
+  const outputTemplate = path.join(downloadsDir, '%(title).110s.%(ext)s');
 
+  const hasFfmpeg = Boolean(ffmpegBin && fs.existsSync(ffmpegBin));
   const args = [
     '--newline',
     '--no-warnings',
     '--no-playlist',
-    '-f',
-    'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b',
-    '--merge-output-format',
-    'mp4',
-    '--print',
-    'after_move:RUSTNET_FILE:%(filepath)s',
-    '-o',
-    outputTemplate,
-    safeUrl,
+    '--no-keep-fragments',
+    '--windows-filenames',
   ];
+
+  if (hasFfmpeg) {
+    // Only merge separate HD video + audio when ffmpeg exists; otherwise yt-dlp leaves split part files!
+    args.push(
+      '--ffmpeg-location',
+      path.dirname(ffmpegBin),
+      '-S',
+      'vcodec:h264,res,acodec:m4a',
+      '-f',
+      'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b',
+      '--merge-output-format',
+      'mp4',
+      '--remux-video',
+      'mp4'
+    );
+  } else {
+    // Guaranteed single pre-muxed .mp4 file with both video & audio (never downloads unmerged parts)
+    args.push('-f', 'b[ext=mp4][vcodec!=none][acodec!=none]/b[ext=mp4]/b');
+  }
+
+  args.push('--print', 'after_move:RUSTNET_FILE:%(filepath)s', '-o', outputTemplate, safeUrl);
 
   let proc;
   try {
@@ -1227,7 +1666,7 @@ function runYtDlpDownload(bin, safeUrl, title) {
     let finalFilename = displayFilename;
     let lastErrorLine = '';
 
-    const emitUpdate = (status) => {
+    const emitUpdate = (status, extraError) => {
       sendToRenderer('rustnet:download-update', {
         id,
         filename: finalFilename,
@@ -1237,6 +1676,7 @@ function runYtDlpDownload(bin, safeUrl, title) {
         downloadedMb,
         status,
         savePath: finalPath || undefined,
+        error: extraError || undefined,
       });
     };
 
@@ -1252,6 +1692,13 @@ function runYtDlpDownload(bin, safeUrl, title) {
             finalFilename = path.basename(fp) || displayFilename;
             downloadSavePaths.set(id, fp);
           }
+          continue;
+        }
+        const mergeMatch = line.match(/^\[(?:Merger|VideoRemuxer)\]\s+(?:Merging formats into|Remuxing video into)\s+"(.+)"$/i);
+        if (mergeMatch && mergeMatch[1]) {
+          finalPath = mergeMatch[1].trim();
+          finalFilename = path.basename(finalPath) || displayFilename;
+          downloadSavePaths.set(id, finalPath);
           continue;
         }
         const m = line.match(/\[download\]\s+([\d.]+)%\s+of\s+~?([\d.]+)\s*(B|KiB|MiB|GiB|KB|MB|GB)/i);
@@ -1281,7 +1728,7 @@ function runYtDlpDownload(bin, safeUrl, title) {
           resolve({ ok: false, error: String(err?.message || err), command });
         }
       } else {
-        emitUpdate('cancelled');
+        emitUpdate('cancelled', String(err?.message || err));
       }
     });
 
@@ -1306,8 +1753,12 @@ function runYtDlpDownload(bin, safeUrl, title) {
         if (!totalMb && downloadedMb) totalMb = downloadedMb;
         if (totalMb) downloadedMb = totalMb;
         emitUpdate('completed');
+      } else if (hasFfmpeg && allowFallback) {
+        // If merged HD format failed for any reason, fall back automatically to single progressive MP4
+        emitUpdate('cancelled', 'Reintentando en MP4 directo…');
+        runYtDlpDownload(bin, safeUrl, title, '', false).catch(() => {});
       } else {
-        emitUpdate('cancelled');
+        emitUpdate('cancelled', lastErrorLine || 'No se pudo descargar el video en MP4');
         if (!settled) {
           settled = true;
           resolve({ ok: false, error: lastErrorLine || 'No se pudo descargar el video', command });
@@ -1323,13 +1774,40 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
 
   const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
   let bin = resolveYtDlpBinary();
-  let result = await runYtDlpDownload(bin, safeUrl, title);
+  if (bin === 'yt-dlp') {
+    // Check if global yt-dlp exists or install standalone silently
+    try {
+      await new Promise((res, rej) => {
+        const probe = spawn(bin, ['--version'], { shell: false, windowsHide: true });
+        probe.once('error', rej);
+        probe.once('close', (c) => (c === 0 ? res() : rej(new Error('missing'))));
+      });
+    } catch {
+      try {
+        bin = await ensureYtDlpBinary();
+      } catch (err) {
+        return {
+          ok: false,
+          error: `No se pudo preparar el descargador automático (${String(err?.message || err)}). Revisá tu conexión y volvé a intentarlo.`,
+          command,
+        };
+      }
+    }
+  }
 
-  // If yt-dlp is not installed yet, download the official standalone binary silently — zero CMD!
+  let ffmpegBin = resolveFfmpegBinary();
+  if (!ffmpegBin && process.platform === 'win32') {
+    // Auto-install static ffmpeg silently once so 1080p merges into a single .mp4 (if it fails, progressive MP4 fallback still works!)
+    ffmpegBin = await ensureFfmpegBinary().catch(() => '');
+  }
+
+  let result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin);
+
+  // Fallback if global binary vanished
   if (!result.ok && result.missingYtDlp) {
     try {
       bin = await ensureYtDlpBinary();
-      result = await runYtDlpDownload(bin, safeUrl, title);
+      result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin);
     } catch (err) {
       return {
         ok: false,

@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
+import { ContextMenu } from './components/ContextMenu';
 import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { TabSwitcherOverlay } from './components/TabSwitcherOverlay';
@@ -126,9 +127,10 @@ const BrowserViewport: React.FC = () => {
         {renderView()}
       </main>
 
-      {/* Firefox-style Tab Grid Switcher & Mobile Menu */}
+      {/* Firefox-style Tab Grid Switcher, Mobile Menu & Context Menu */}
       <TabSwitcherOverlay />
       <MobileMenuSheet />
+      <ContextMenu />
 
       {/* Non-blocking Offline Indicator */}
       <OfflineIndicator />

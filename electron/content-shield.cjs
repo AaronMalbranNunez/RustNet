@@ -35,9 +35,10 @@ const host = (typeof location !== 'undefined' && location.hostname) ? location.h
 const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : '';
 const isHttpPage = proto === 'http:' || proto === 'https:';
 const isYouTube = host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com');
+const isTrustedSearchOrChallenge = /(^|\.)(google\.[a-z.]+|gstatic\.com|recaptcha\.net|googlevideo\.com|accounts\.google\.com|bing\.com|duckduckgo\.com|search\.brave\.com|ecosia\.org|startpage\.com|challenges\.cloudflare\.com|hcaptcha\.com)$/i.test(host);
 
-// Capture runtime errors and live fetch/XHR network telemetry from document_start (sandbox-safe, no local require)
-if (isHttpPage) {
+// Capture runtime errors and live fetch/XHR network telemetry from document_start (skip on Google/search/captcha to keep BotGuard clean)
+if (isHttpPage && !isTrustedSearchOrChallenge) {
   const auditCollectorScript = `(() => {
     if (window.__rustnetAuditHooked) return;
     window.__rustnetAuditHooked = true;

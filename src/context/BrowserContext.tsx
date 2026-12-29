@@ -70,6 +70,8 @@ interface BrowserContextValue {
   setTabSwitcherOpen: React.Dispatch<React.SetStateAction<boolean>>;
   mobileMenuOpen: boolean;
   setMobileMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  contextMenuOpen: boolean;
+  setContextMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   closeTabsByGroup: (isPrivate: boolean) => void;
   shields: ShieldsState;
   toggleShieldField: (field: keyof Pick<ShieldsState, 'siteEnabled' | 'blockTrackers' | 'httpsUpgrade' | 'blockFingerprinting'>) => void;
@@ -125,6 +127,7 @@ interface BrowserContextValue {
   auditReport: SiteAuditReport | null;
   auditRunning: boolean;
   runSiteAudit: (sourceTabId?: string) => void;
+  omniboxFocusNonce: number;
 }
 
 const DEFAULT_PRIVACY: PrivacySettings = {
@@ -261,12 +264,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     makeTab('tab-3', 'search', 'crates.io — tokio'),
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
+  const [omniboxFocusNonce, setOmniboxFocusNonce] = useState<number>(1);
 
   const [shieldsOpen, setShieldsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [downloadsIndicatorVisible, setDownloadsIndicatorVisible] = useState(false);
   const dlAutoCloseRef = React.useRef<number | null>(null);
   const dlAutoHideRef = React.useRef<number | null>(null);
@@ -332,6 +337,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     document.documentElement.lang = lang;
     localStorage.setItem('rustnet_lang', lang);
+    getDesktopBridge()?.setLang?.(lang);
     setTabs((prev) =>
       prev.map((tab) => {
         if (tab.route === 'web' || tab.route === 'search') return tab;
@@ -450,6 +456,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setActiveTabId(id);
     setShieldsOpen(false);
     setSafetyOpen(false);
+    if (route === 'newtab' || route === 'private') {
+      setOmniboxFocusNonce((n) => n + 1);
+    }
   }, []);
 
   const isDesktop = isDesktopBrowser();
@@ -461,6 +470,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (prev.length === 1) {
           const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
           setActiveTabId(fresh.id);
+          setOmniboxFocusNonce((n) => n + 1);
           return [fresh];
         }
         const idx = prev.findIndex((t) => t.id === id);
@@ -513,8 +523,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
-    bridge.setOverlayOpen(shieldsOpen || safetyOpen || downloadsOpen || tabSwitcherOpen || mobileMenuOpen);
-  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen]);
+    bridge.setOverlayOpen(shieldsOpen || safetyOpen || downloadsOpen || tabSwitcherOpen || mobileMenuOpen || contextMenuOpen);
+  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen, contextMenuOpen]);
 
   const tRef = React.useRef(t);
   tRef.current = t;
@@ -1454,6 +1464,43 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [activeTab, auditReport?.sourceTabId, tabs, viewportPreset, openSettingsTab, showToast, t]
   );
 
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.onContextAction) return;
+    return bridge.onContextAction((payload) => {
+      if (payload.action === 'toast' && payload.message) {
+        showToast(payload.message);
+        return;
+      }
+      if (payload.action === 'audit') {
+        runSiteAudit(payload.tabId);
+        return;
+      }
+      if (payload.action === 'bookmark' && payload.url) {
+        const cleanUrl = payload.url.trim();
+        const norm = cleanUrl.replace(/\/+$/, '').toLowerCase();
+        setBookmarks((prev) => {
+          if (prev.some((b) => b.url.trim().replace(/\/+$/, '').toLowerCase() === norm)) {
+            showToast(lang === 'es' ? 'Ya está guardado en Favoritos' : 'Already in Favorites');
+            return prev;
+          }
+          const title = (payload.title || cleanUrl).trim();
+          showToast(lang === 'es' ? `★ Guardado en Favoritos: "${title}"` : `★ Added to Favorites: "${title}"`);
+          return [
+            {
+              id: `bm-${Date.now()}`,
+              title,
+              url: cleanUrl,
+              folder: lang === 'es' ? 'Favoritos' : 'Favorites',
+              icon: 'star',
+            },
+            ...prev,
+          ];
+        });
+      }
+    });
+  }, [lang, runSiteAudit, showToast]);
+
   return (
     <BrowserContext.Provider
       value={{
@@ -1487,6 +1534,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setTabSwitcherOpen,
         mobileMenuOpen,
         setMobileMenuOpen,
+        contextMenuOpen,
+        setContextMenuOpen,
         closeTabsByGroup,
         shields,
         toggleShieldField,
@@ -1542,6 +1591,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         auditReport,
         auditRunning,
         runSiteAudit,
+        omniboxFocusNonce,
       }}
     >
       {children}

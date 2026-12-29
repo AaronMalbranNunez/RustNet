@@ -43,10 +43,20 @@ export const BrowserChrome: React.FC = () => {
     downloadsOpen,
     setDownloadsOpen,
     downloadsIndicatorVisible,
+    omniboxFocusNonce,
   } = useBrowser();
 
-  const [omniboxValue, setOmniboxValue] = useState(activeTab.url);
+  const isBlankTab =
+    activeTab.route === 'newtab' ||
+    activeTab.route === 'private' ||
+    activeTab.url === 'rustnet://newtab' ||
+    activeTab.url === 'rustnet://private';
+  const displayUrl = isBlankTab ? '' : activeTab.url;
+
+  const [omniboxValue, setOmniboxValue] = useState(displayUrl);
   const headerRef = React.useRef<HTMLElement | null>(null);
+  const pcOmniboxRef = React.useRef<HTMLInputElement | null>(null);
+  const mobileOmniboxRef = React.useRef<HTMLInputElement | null>(null);
   const tabStripRef = React.useRef<HTMLDivElement | null>(null);
   const activeTabElRef = React.useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -54,8 +64,28 @@ export const BrowserChrome: React.FC = () => {
   const isAndroid = Boolean(getDesktopBridge()?.isAndroid);
 
   useEffect(() => {
-    setOmniboxValue(activeTab.url);
-  }, [activeTab.id, activeTab.url]);
+    setOmniboxValue(displayUrl);
+  }, [activeTab.id, displayUrl]);
+
+  useEffect(() => {
+    if (!omniboxFocusNonce) return;
+    if (!(activeTab.route === 'newtab' || activeTab.route === 'private')) return;
+    const focusOmnibox = () => {
+      const isPc = !isAndroid && window.innerWidth >= 640;
+      const el = isPc ? pcOmniboxRef.current : mobileOmniboxRef.current;
+      if (el) {
+        el.focus();
+      }
+    };
+    const raf = window.requestAnimationFrame(focusOmnibox);
+    const t1 = window.setTimeout(focusOmnibox, 45);
+    const t2 = window.setTimeout(focusOmnibox, 120);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [omniboxFocusNonce, activeTab.id, activeTab.route, isAndroid]);
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -207,6 +237,7 @@ export const BrowserChrome: React.FC = () => {
               </span>
             </button>
             <input
+              ref={mobileOmniboxRef}
               type="text"
               value={omniboxValue}
               onChange={(e) => setOmniboxValue(e.target.value)}
@@ -399,91 +430,93 @@ export const BrowserChrome: React.FC = () => {
             </button>
           )}
 
-          {/* Tab list — adaptive shrink + horizontal scroll on overflow */}
-          <div
-            ref={tabStripRef}
-            onScroll={updateTabScrollState}
-            onWheel={handleTabStripWheel}
-            className="flex-1 min-w-0 flex items-end gap-1 h-full overflow-x-auto no-scrollbar pt-1"
-          >
-            {tabs.map((tab) => {
-              const isActive = tab.id === activeTab.id;
-              const activeBorder = tab.isPrivate
-                ? 'border-t-2 border-brand-purple'
-                : 'border-t-2 border-light-primary dark:border-electric-blue';
+          {/* Tab list + inline New Tab (+) button right next to the last tab */}
+          <div className="flex-1 min-w-0 flex items-end gap-1 h-full">
+            <div
+              ref={tabStripRef}
+              onScroll={updateTabScrollState}
+              onWheel={handleTabStripWheel}
+              className="min-w-0 flex items-end gap-1 h-full overflow-x-auto no-scrollbar pt-1"
+            >
+              {tabs.map((tab) => {
+                const isActive = tab.id === activeTab.id;
+                const activeBorder = tab.isPrivate
+                  ? 'border-t-2 border-brand-purple'
+                  : 'border-t-2 border-light-primary dark:border-electric-blue';
 
-              return (
-                <div
-                  key={tab.id}
-                  ref={isActive ? activeTabElRef : null}
-                  onClick={() => selectTab(tab.id)}
-                  role="tab"
-                  tabIndex={0}
-                  aria-selected={isActive}
-                  title={tab.title}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      selectTab(tab.id);
-                    }
-                  }}
-                  className={`group h-[33px] flex-1 min-w-[78px] max-w-[216px] px-2.5 rounded-t-lg flex items-center gap-1.5 cursor-pointer transition-colors duration-[120ms] [-webkit-app-region:no-drag] ${
-                    isActive
-                      ? `bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface ${activeBorder} shadow-sm`
-                      : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/50 dark:hover:bg-dark-surface-container/40'
-                  }`}
-                >
-                  <span
-                    className={`material-symbols-outlined text-[15px] shrink-0 ${
-                      tab.isPrivate
-                        ? 'text-brand-purple'
-                        : isActive
-                        ? 'text-light-primary dark:text-electric-blue'
-                        : ''
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {tab.icon}
-                  </span>
-                  <span className="text-[12px] font-medium truncate flex-1 min-w-0">{tab.title}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closeTab(tab.id);
+                return (
+                  <div
+                    key={tab.id}
+                    ref={isActive ? activeTabElRef : null}
+                    onClick={() => selectTab(tab.id)}
+                    role="tab"
+                    tabIndex={0}
+                    aria-selected={isActive}
+                    title={tab.title}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectTab(tab.id);
+                      }
                     }}
-                    aria-label={`${t('closeTabLabel')} ${tab.title}`}
-                    className="w-4 h-4 rounded flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-highest transition-opacity shrink-0 cursor-pointer"
+                    className={`group h-[33px] w-[160px] sm:w-[184px] min-w-[82px] max-w-[208px] shrink px-2.5 rounded-t-lg flex items-center gap-1.5 cursor-pointer transition-colors duration-[120ms] [-webkit-app-region:no-drag] ${
+                      isActive
+                        ? `bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface ${activeBorder} shadow-sm`
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/50 dark:hover:bg-dark-surface-container/40'
+                    }`}
                   >
-                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <span
+                      className={`material-symbols-outlined text-[15px] shrink-0 ${
+                        tab.isPrivate
+                          ? 'text-brand-purple'
+                          : isActive
+                          ? 'text-light-primary dark:text-electric-blue'
+                          : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {tab.icon}
+                    </span>
+                    <span className="text-[12px] font-medium truncate flex-1 min-w-0">{tab.title}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeTab(tab.id);
+                      }}
+                      aria-label={`${t('closeTabLabel')} ${tab.title}`}
+                      className="w-4 h-4 rounded flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-highest transition-opacity shrink-0 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
 
-          {/* Right scroll chevron when many tabs overflow */}
-          {canScrollRight && (
+            {/* Right scroll chevron when many tabs overflow */}
+            {canScrollRight && (
+              <button
+                type="button"
+                onClick={() => scrollTabStrip(240)}
+                aria-label="Desplazar pestañas a la derecha"
+                className="h-[26px] w-[24px] mb-1 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+              </button>
+            )}
+
+            {/* New Tab (+) button sits immediately next to the last tab */}
             <button
               type="button"
-              onClick={() => scrollTabStrip(240)}
-              aria-label="Desplazar pestañas a la derecha"
-              className="h-[26px] w-[24px] rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
+              onClick={() => addNewTab()}
+              aria-label={t('openNewTabLabel')}
+              title={t('openNewTabLabel')}
+              className="h-[26px] w-[26px] mb-1 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
             </button>
-          )}
-
-          {/* Always-visible New Tab button */}
-          <button
-            type="button"
-            onClick={() => addNewTab()}
-            aria-label={t('openNewTabLabel')}
-            title={t('openNewTabLabel')}
-            className="h-[26px] w-[26px] rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
-          >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">add</span>
-          </button>
+          </div>
 
           {/* All Tabs Grid / List button — ensures NO tab is ever lost on PC */}
           <button
@@ -593,6 +626,7 @@ export const BrowserChrome: React.FC = () => {
               </button>
 
               <input
+                ref={pcOmniboxRef}
                 type="text"
                 value={omniboxValue}
                 onChange={(e) => setOmniboxValue(e.target.value)}

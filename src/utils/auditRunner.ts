@@ -512,6 +512,7 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
     const url = absUrl(raw);
     if (!url || videoMap.has(url) || videoMap.size >= 45) return;
     if (url.includes('googlevideo.com') && /mime(=|%3D)audio/i.test(url)) return;
+    if (/googlevideo\.com\/videoplayback/i.test(url)) return;
     videoMap.set(url, {
       kind: 'video',
       url,

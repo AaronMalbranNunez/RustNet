@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useBrowser } from '../context/BrowserContext';
+import type { BrowserTab } from '../types/rustnet';
 
 function getDisplayHost(url: string, fallback: string): string {
   if (!url) return fallback;
@@ -10,6 +11,215 @@ function getDisplayHost(url: string, fallback: string): string {
     return fallback;
   }
 }
+
+interface SwipeableTabCardProps {
+  tab: BrowserTab;
+  isActive: boolean;
+  host: string;
+  onSelect: () => void;
+  onClose: () => void;
+  closeLabel: string;
+}
+
+const SwipeableTabCard: React.FC<SwipeableTabCardProps> = ({
+  tab,
+  isActive,
+  host,
+  onSelect,
+  onClose,
+  closeLabel,
+}) => {
+  const [offsetX, setOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const gestureRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    lockedAxis: 'x' | 'y' | null;
+    suppressClick: boolean;
+  }>({
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lockedAxis: null,
+    suppressClick: false,
+  });
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dismissing || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    gestureRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: Date.now(),
+      lockedAxis: null,
+      suppressClick: false,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dismissing || e.touches.length !== 1) return;
+    const g = gestureRef.current;
+    const t = e.touches[0];
+    const dx = t.clientX - g.startX;
+    const dy = t.clientY - g.startY;
+
+    if (!g.lockedAxis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
+        g.lockedAxis = 'y';
+        return;
+      }
+      g.lockedAxis = 'x';
+      g.suppressClick = true;
+      setIsDragging(true);
+    }
+
+    if (g.lockedAxis === 'x') {
+      setOffsetX(dx);
+    }
+  };
+
+  const finishGesture = () => {
+    const g = gestureRef.current;
+    if (g.lockedAxis !== 'x') {
+      g.lockedAxis = null;
+      return;
+    }
+    setIsDragging(false);
+    const elapsed = Math.max(1, Date.now() - g.startTime);
+    const velocity = Math.abs(offsetX) / elapsed;
+    const shouldClose = Math.abs(offsetX) >= 92 || (Math.abs(offsetX) >= 44 && velocity >= 0.42);
+
+    if (shouldClose) {
+      setDismissing(true);
+      setOffsetX(offsetX >= 0 ? 360 : -360);
+      window.setTimeout(() => {
+        onClose();
+      }, 170);
+    } else {
+      setOffsetX(0);
+    }
+
+    g.lockedAxis = null;
+    window.setTimeout(() => {
+      gestureRef.current.suppressClick = false;
+    }, 80);
+  };
+
+  const progress = Math.min(1, Math.abs(offsetX) / 140);
+  const swipeDirection = offsetX >= 0 ? 'right' : 'left';
+
+  return (
+    <div className="relative rounded-2xl overflow-hidden touch-pan-y">
+      {/* Firefox-style red dismiss background revealed while swiping */}
+      <div
+        aria-hidden="true"
+        className={`absolute inset-0 flex items-center px-5 rounded-2xl bg-red-500/15 dark:bg-red-500/20 text-red-600 dark:text-red-400 transition-opacity ${
+          Math.abs(offsetX) > 4 ? 'opacity-100' : 'opacity-0'
+        } ${swipeDirection === 'right' ? 'justify-start' : 'justify-end'}`}
+      >
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold">
+          <span className="material-symbols-outlined text-[19px]">delete_sweep</span>
+          <span>Cerrar</span>
+        </span>
+      </div>
+
+      <div
+        role="button"
+        tabIndex={0}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={finishGesture}
+        onTouchCancel={finishGesture}
+        onClick={() => {
+          if (gestureRef.current.suppressClick || dismissing) return;
+          onSelect();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+        style={{
+          transform: offsetX !== 0 ? `translate3d(${offsetX}px, 0, 0)` : undefined,
+          opacity: dismissing ? 0 : Math.max(0.25, 1 - progress * 0.6),
+          transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 170ms ease-out',
+        }}
+        className={`group relative rounded-2xl border overflow-hidden flex flex-col cursor-pointer bg-light-surface-container-lowest dark:bg-dark-surface-container ${
+          isActive
+            ? tab.isPrivate
+              ? 'border-brand-purple ring-2 ring-brand-purple/40 shadow-md'
+              : 'border-light-primary dark:border-electric-blue ring-2 ring-light-primary/35 dark:ring-electric-blue/35 shadow-md'
+            : 'border-light-outline-variant/60 dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-electric-blue/60'
+        }`}
+      >
+        {/* Card top strip */}
+        <div className="px-2.5 h-8 flex items-center justify-between gap-1.5 bg-light-surface-container-high/70 dark:bg-dark-surface-container-high/70 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`material-symbols-outlined text-[15px] shrink-0 ${
+                tab.isPrivate
+                  ? 'text-brand-purple'
+                  : isActive
+                  ? 'text-light-primary dark:text-electric-blue'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              }`}
+              aria-hidden="true"
+            >
+              {tab.icon}
+            </span>
+            <span className="text-[11px] font-mono truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {host}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label={`${closeLabel} ${tab.title}`}
+            className="w-6 h-6 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-black/10 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        {/* Preview body */}
+        <div
+          className={`p-3 min-h-[72px] sm:min-h-[88px] flex flex-col justify-between gap-1.5 sm:gap-2 ${
+            tab.isPrivate
+              ? 'bg-gradient-to-br from-brand-purple/10 via-transparent to-transparent'
+              : 'bg-gradient-to-br from-light-primary/5 dark:from-electric-blue/10 via-transparent to-transparent'
+          }`}
+        >
+          <div className="text-[13px] font-semibold leading-snug text-light-on-surface dark:text-dark-on-surface line-clamp-2 break-words">
+            {tab.title}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80 truncate">
+              {tab.url || 'rustnet://newtab'}
+            </span>
+            {isActive && (
+              <span
+                className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
+                  tab.isPrivate
+                    ? 'bg-brand-purple/20 text-brand-purple'
+                    : 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+                }`}
+              >
+                Activa
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const TabSwitcherOverlay: React.FC = () => {
   const {
@@ -200,97 +410,29 @@ export const TabSwitcherOverlay: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {filteredTabs.map((tab) => {
-                const isActive = tab.id === activeTab.id;
-                const host = getDisplayHost(tab.url, tab.route);
-                return (
-                  <div
+            <div className="space-y-2.5">
+              <p className="sm:hidden text-[11px] text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80 text-center">
+                Deslizá una ventana a la izquierda o derecha para cerrarla
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+                {filteredTabs.map((tab) => (
+                  <SwipeableTabCard
                     key={tab.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
+                    tab={tab}
+                    isActive={tab.id === activeTab.id}
+                    host={getDisplayHost(tab.url, tab.route)}
+                    closeLabel={t('closeTabLabel')}
+                    onSelect={() => {
                       selectTab(tab.id);
                       setTabSwitcherOpen(false);
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        selectTab(tab.id);
-                        setTabSwitcherOpen(false);
-                      }
+                    onClose={() => {
+                      closeTab(tab.id);
+                      showToast('Ventana cerrada');
                     }}
-                    className={`group relative rounded-2xl border overflow-hidden flex flex-col cursor-pointer transition-all bg-light-surface-container-lowest dark:bg-dark-surface-container ${
-                      isActive
-                        ? tab.isPrivate
-                          ? 'border-brand-purple ring-2 ring-brand-purple/40 shadow-md'
-                          : 'border-light-primary dark:border-electric-blue ring-2 ring-light-primary/35 dark:ring-electric-blue/35 shadow-md'
-                        : 'border-light-outline-variant/60 dark:border-dark-outline-variant hover:border-light-primary/60 dark:hover:border-electric-blue/60'
-                    }`}
-                  >
-                    {/* Card top strip */}
-                    <div className="px-2.5 h-8 flex items-center justify-between gap-1.5 bg-light-surface-container-high/70 dark:bg-dark-surface-container-high/70 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`material-symbols-outlined text-[15px] shrink-0 ${
-                            tab.isPrivate
-                              ? 'text-brand-purple'
-                              : isActive
-                              ? 'text-light-primary dark:text-electric-blue'
-                              : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                          }`}
-                          aria-hidden="true"
-                        >
-                          {tab.icon}
-                        </span>
-                        <span className="text-[11px] font-mono truncate text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                          {host}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeTab(tab.id);
-                        }}
-                        aria-label={`${t('closeTabLabel')} ${tab.title}`}
-                        className="w-6 h-6 rounded-lg flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-black/10 dark:hover:bg-white/10 shrink-0 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
-                      </button>
-                    </div>
-
-                    {/* Preview body */}
-                    <div
-                      className={`p-3 min-h-[88px] flex flex-col justify-between gap-2 ${
-                        tab.isPrivate
-                          ? 'bg-gradient-to-br from-brand-purple/10 via-transparent to-transparent'
-                          : 'bg-gradient-to-br from-light-primary/5 dark:from-electric-blue/10 via-transparent to-transparent'
-                      }`}
-                    >
-                      <div className="text-[13px] font-semibold leading-snug text-light-on-surface dark:text-dark-on-surface line-clamp-2 break-words">
-                        {tab.title}
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80 truncate">
-                          {tab.url || 'rustnet://newtab'}
-                        </span>
-                        {isActive && (
-                          <span
-                            className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                              tab.isPrivate
-                                ? 'bg-brand-purple/20 text-brand-purple'
-                                : 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
-                            }`}
-                          >
-                            Activa
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>
