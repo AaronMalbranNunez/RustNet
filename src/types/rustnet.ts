@@ -85,6 +85,8 @@ export interface DownloadItem {
   timestamp: string;
   icon: string;
   sha256Verified: boolean;
+  savePath?: string;
+  isReal?: boolean;
 }
 
 export interface HistoryItem {

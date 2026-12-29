@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   setViewportWidth: (tabId, width) => ipcRenderer.invoke('rustnet:set-viewport', { tabId, width }),
   downloadMedia: (tabId, url, filename) =>
     ipcRenderer.invoke('rustnet:download-media', { tabId, url, filename }),
+  showDownloadInFolder: (id, filename) =>
+    ipcRenderer.invoke('rustnet:show-download-in-folder', { id, filename }),
+  openDownloadsFolder: () => ipcRenderer.invoke('rustnet:open-downloads-folder'),
+  downloadAction: (id, action) => ipcRenderer.send('rustnet:download-action', { id, action }),
   onTabUpdated: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('rustnet:tab-updated', listener);

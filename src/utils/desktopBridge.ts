@@ -17,6 +17,7 @@ export interface DesktopDownloadUpdate {
   totalMb: number;
   downloadedMb: number;
   status: 'downloading' | 'paused' | 'completed' | 'cancelled';
+  savePath?: string;
 }
 
 export interface RustNetDesktopBridge {
@@ -57,6 +58,12 @@ export interface RustNetDesktopBridge {
     url: string,
     filename?: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  showDownloadInFolder: (
+    id: string,
+    filename?: string
+  ) => Promise<{ ok: boolean; mode?: 'file' | 'folder'; error?: string }>;
+  openDownloadsFolder: () => Promise<{ ok: boolean; error?: string }>;
+  downloadAction: (id: string, action: 'pause' | 'resume' | 'cancel') => void;
   onTabUpdated: (cb: (payload: DesktopTabUpdate) => void) => () => void;
   onBlockedCount: (cb: (payload: { tabId: string; count: number }) => void) => () => void;
   onOpenUrlInNewTab: (cb: (payload: { url: string; isPrivate: boolean }) => void) => () => void;

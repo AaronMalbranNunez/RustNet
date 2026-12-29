@@ -8,11 +8,12 @@ export const DownloadsHistoryView: React.FC = () => {
     toggleDownloadPause,
     cancelDownload,
     clearDownloads,
+    showDownloadInFolder,
+    openDownloadsFolder,
     historyItems,
     removeHistoryItem,
     clearHistory,
     navigate,
-    showToast,
     t,
   } = useBrowser();
 
@@ -44,13 +45,25 @@ export const DownloadsHistoryView: React.FC = () => {
       title={t('downloadsTitle')}
       subtitle={t('downloadsSubtitle')}
       headerRight={
-        <button
-          type="button"
-          onClick={() => (activeSubTab === 'downloads' ? clearDownloads() : clearHistory())}
-          className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-red-400 hover:text-red-500 transition-colors cursor-pointer whitespace-nowrap"
-        >
-          {t('clearAll')}
-        </button>
+        <div className="flex items-center gap-2">
+          {activeSubTab === 'downloads' && (
+            <button
+              type="button"
+              onClick={() => openDownloadsFolder()}
+              className="h-9 px-3.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+              <span>{t('openDownloadsFolder')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => (activeSubTab === 'downloads' ? clearDownloads() : clearHistory())}
+            className="h-9 px-4 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-red-400 hover:text-red-500 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {t('clearAll')}
+          </button>
+        </div>
       }
     >
       {/* Switcher + Filter */}
@@ -175,7 +188,7 @@ export const DownloadsHistoryView: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => showToast(`${t('openedFolderToast')} ${dl.filename}`)}
+                    onClick={() => showDownloadInFolder(dl)}
                     className="h-8 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue shrink-0 self-start sm:self-auto cursor-pointer"
                   >
                     {t('showInFolder')}

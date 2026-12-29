@@ -455,11 +455,12 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
     Math.min(12, (!titleOk ? 4 : 0) + (!metaDescription ? 3 : 0) + (h1Els.length !== 1 ? 3 : 0) + (imagesWithoutAlt.length > 0 ? 2 : 0)) +
     Math.min(10, wipText.length * 2);
 
-  // Downloadable media detector (videos & images)
+  // Downloadable media detector (videos, YouTube streams, embeds & images)
   const videoMap = new Map<string, AuditMediaItem>();
   const imageMap = new Map<string, AuditMediaItem>();
-  const videoExtRe = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i;
+  const videoExtRe = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)|\/videoplayback(\?|\/|$)|\/hls\/|\/playlist\.(m3u8|mpd)|\/master\.(m3u8|mpd)|mime=video|mime%3Dvideo/i;
   const imageExtRe = /\.(png|jpe?g|webp|gif|avif|svg)(\?|#|$)/i;
+  const embedRe = /(jkanime\.net\/(um|c|jk|jkplayer)|streamwish|filemoon|mp4upload|doodstream|dood\.|voe\.sx|streamtape|mixdrop|ok\.ru\/videoembed|vidhide|luluvdo|yourupload|uqload|mega\.nz\/embed|youtube\.com\/embed|youtube-nocookie\.com\/embed|player\.vimeo\.com|dailymotion\.com\/embed)/i;
 
   const absUrl = (raw: string | null | undefined): string => {
     if (!raw) return '';
@@ -491,12 +492,34 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
       return m ? m[1].replace('svg+xml', 'svg').toUpperCase() : fb;
     }
     const m = url.match(/\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd|png|jpe?g|webp|gif|avif|svg)(\?|#|$)/i);
-    return m ? m[1].toUpperCase().replace('JPEG', 'JPG') : fb;
+    if (m) return m[1].toUpperCase().replace('JPEG', 'JPG');
+    if (/m3u8|\/hls\//i.test(url)) return 'M3U8';
+    if (/videoplayback|mime=video|mime%3Dvideo/i.test(url)) return 'MP4';
+    return fb;
   };
-  const addVideo = (raw: string | null | undefined, source: AuditMediaItem['source'], sizeBytes?: number, dimensions?: string) => {
+  const addVideo = (
+    raw: string | null | undefined,
+    source: AuditMediaItem['source'],
+    sizeBytes?: number,
+    dimensions?: string,
+    isEmbed?: boolean,
+    opts?: { filename?: string; format?: string; note?: string; referer?: string }
+  ) => {
     const url = absUrl(raw);
-    if (!url || videoMap.has(url) || videoMap.size >= 40) return;
-    videoMap.set(url, { kind: 'video', url, filename: guessName(url, `video-${videoMap.size + 1}.mp4`), format: guessFmt(url, 'MP4'), source, sizeBytes: sizeBytes || undefined, dimensions });
+    if (!url || videoMap.has(url) || videoMap.size >= 45) return;
+    if (url.includes('googlevideo.com') && /mime(=|%3D)audio/i.test(url)) return;
+    videoMap.set(url, {
+      kind: 'video',
+      url,
+      filename: opts?.filename || guessName(url, isEmbed ? `reproductor-${videoMap.size + 1}` : `video-${videoMap.size + 1}.mp4`),
+      format: opts?.format || (isEmbed ? 'EMBED' : guessFmt(url, 'MP4')),
+      source,
+      sizeBytes: sizeBytes || undefined,
+      dimensions,
+      isEmbed: Boolean(isEmbed),
+      referer: opts?.referer,
+      note: opts?.note,
+    });
   };
   const addImage = (raw: string | null | undefined, source: AuditMediaItem['source'], sizeBytes?: number, dimensions?: string) => {
     const url = absUrl(raw);
@@ -513,6 +536,16 @@ export function runLocalPageAudit(sourceTabId: string, viewportPreset: AuditView
   }
   for (const a of Array.from(root.querySelectorAll('a[href]'))) {
     if (videoExtRe.test(a.getAttribute('href') || '')) addVideo(a.getAttribute('href'), 'dom');
+  }
+  for (const frame of Array.from(document.querySelectorAll('iframe[src]'))) {
+    const src = frame.getAttribute('src') || '';
+    if (embedRe.test(src)) {
+      const isYt = /youtube(-nocookie)?\.com\/embed\//i.test(src);
+      addVideo(src, isYt ? 'youtube' : 'embed', 0, undefined, true, isYt ? {
+        format: 'YOUTUBE',
+        note: 'Reproductor incrustado de YouTube. Podés abrirlo o copiar el enlace para yt-dlp.',
+      } : undefined);
+    }
   }
   for (const img of Array.from(root.querySelectorAll('img'))) {
     if (img.naturalWidth > 0 && img.naturalHeight > 0 && img.naturalWidth < 32 && img.naturalHeight < 32) continue;

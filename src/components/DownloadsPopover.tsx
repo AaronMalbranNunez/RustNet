@@ -1,0 +1,187 @@
+import React, { useEffect, useRef } from 'react';
+import { useBrowser } from '../context/BrowserContext';
+
+export const DownloadsPopover: React.FC = () => {
+  const {
+    downloadsOpen,
+    setDownloadsOpen,
+    downloads,
+    toggleDownloadPause,
+    cancelDownload,
+    showDownloadInFolder,
+    openDownloadsFolder,
+    openSettingsTab,
+    t,
+  } = useBrowser();
+
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!downloadsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDownloadsOpen(false);
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-downloads-trigger="true"]')) return;
+      if (panelRef.current && !panelRef.current.contains(target)) {
+        setDownloadsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [downloadsOpen, setDownloadsOpen]);
+
+  if (!downloadsOpen) return null;
+
+  const recent = downloads.slice(0, 5);
+
+  return (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={t('downloadsTab')}
+      className="fixed top-[92px] right-4 sm:right-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)] overflow-hidden"
+    >
+      <div className="px-4 py-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-electric-blue" aria-hidden="true">
+            download
+          </span>
+          <span className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+            {t('downloadsTab')}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => openDownloadsFolder()}
+            title={t('openDownloadsFolder')}
+            aria-label={t('openDownloadsFolder')}
+            className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDownloadsOpen(false)}
+            aria-label={t('close')}
+            className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 max-h-[300px] overflow-y-auto">
+        {recent.length === 0 ? (
+          <div className="px-4 py-6 text-center text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            {t('noDownloads')}
+          </div>
+        ) : (
+          recent.map((dl) => {
+            const pct = dl.totalMb > 0 ? Math.min(100, Math.round((dl.downloadedMb / dl.totalMb) * 100)) : 0;
+            const isActive = dl.status === 'downloading' || dl.status === 'paused';
+            return (
+              <div key={dl.id} className="px-4 py-3 space-y-2 hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container-high/30 transition-colors">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span
+                      className={`material-symbols-outlined text-[19px] mt-0.5 shrink-0 ${
+                        dl.status === 'completed'
+                          ? 'text-light-shield-green dark:text-shield-green'
+                          : dl.status === 'cancelled'
+                          ? 'text-red-500'
+                          : 'text-light-primary dark:text-electric-blue'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {dl.status === 'completed'
+                        ? 'check_circle'
+                        : dl.status === 'paused'
+                        ? 'pause_circle'
+                        : dl.status === 'cancelled'
+                        ? 'error'
+                        : 'downloading'}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold font-mono text-light-on-surface dark:text-dark-on-surface truncate">
+                        {dl.filename}
+                      </div>
+                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                        {isActive
+                          ? `${dl.downloadedMb.toFixed(1)} MB / ${dl.totalMb} MB · ${pct}%`
+                          : dl.status === 'completed'
+                          ? `${dl.sizeLabel} · ${t('downloadCompleteShort')}`
+                          : t('cancel')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {isActive ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleDownloadPause(dl.id)}
+                          aria-label={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
+                          title={dl.status === 'paused' ? t('resumeBtn') : t('pauseBtn')}
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            {dl.status === 'paused' ? 'play_arrow' : 'pause'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => cancelDownload(dl.id)}
+                          aria-label={t('cancel')}
+                          title={t('cancel')}
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => showDownloadInFolder(dl)}
+                        aria-label={t('showInFolder')}
+                        title={t('showInFolder')}
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary dark:hover:text-electric-blue hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {isActive && (
+                  <div className="h-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-highest overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-light-primary dark:bg-electric-blue transition-all duration-300"
+                      style={{ width: `${Math.max(4, pct)}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          setDownloadsOpen(false);
+          openSettingsTab('settings-downloads');
+        }}
+        className="w-full px-4 py-2.5 text-[12px] font-semibold text-light-primary dark:text-electric-blue border-t border-light-outline-variant/40 dark:border-dark-outline-variant/60 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high/50 transition-colors cursor-pointer"
+      >
+        {t('viewAllDownloads')}
+      </button>
+    </div>
+  );
+};

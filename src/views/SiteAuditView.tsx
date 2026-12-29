@@ -80,6 +80,7 @@ export const SiteAuditView: React.FC = () => {
     runSiteAudit,
     viewportPreset,
     setViewportPreset,
+    openWebUrl,
     showToast,
     t,
   } = useBrowser();
@@ -466,9 +467,14 @@ export const SiteAuditView: React.FC = () => {
                         <div className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                           {vid.url}
                         </div>
-                        {vid.format === 'M3U8' && (
+                        {vid.format === 'M3U8' && !vid.note && (
                           <div className="text-[11px] text-amber-700 dark:text-amber-300">
                             {t('auditHlsNote')}
+                          </div>
+                        )}
+                        {vid.note && (
+                          <div className="text-[11px] text-amber-700 dark:text-amber-300">
+                            {vid.note}
                           </div>
                         )}
                       </div>
@@ -481,14 +487,18 @@ export const SiteAuditView: React.FC = () => {
                           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
                           <span>{t('copy')}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadMedia(vid)}
-                          className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-105 cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
-                          <span>{t('auditDownloadBtn')}</span>
-                        </button>
+                        {vid.format !== 'SABR' && (
+                          <button
+                            type="button"
+                            onClick={() => (vid.isEmbed ? openWebUrl(vid.url, { newTab: true }) : handleDownloadMedia(vid))}
+                            className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold inline-flex items-center gap-1 hover:brightness-105 cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              {vid.isEmbed ? 'open_in_new' : 'download'}
+                            </span>
+                            <span>{vid.isEmbed ? t('openSite') : t('auditDownloadBtn')}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}

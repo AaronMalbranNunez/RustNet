@@ -63,9 +63,12 @@ export interface AuditMediaItem {
   url: string;
   filename: string;
   format: string;
-  source: 'dom' | 'network' | 'performance' | 'iframe';
+  source: 'dom' | 'network' | 'performance' | 'iframe' | 'embed' | 'youtube';
   dimensions?: string;
   sizeBytes?: number;
+  referer?: string;
+  isEmbed?: boolean;
+  note?: string;
 }
 
 export interface SiteAuditReport {

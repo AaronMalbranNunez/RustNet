@@ -3,6 +3,7 @@ import { useBrowser } from '../context/BrowserContext';
 import type { LangCode } from '../types/rustnet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ShieldsPopover } from './ShieldsPopover';
+import { DownloadsPopover } from './DownloadsPopover';
 import { getDesktopBridge } from '../utils/desktopBridge';
 
 export const BrowserChrome: React.FC = () => {
@@ -34,6 +35,10 @@ export const BrowserChrome: React.FC = () => {
     setViewportPreset,
     runSiteAudit,
     auditRunning,
+    downloads,
+    downloadsOpen,
+    setDownloadsOpen,
+    downloadsIndicatorVisible,
   } = useBrowser();
 
   const [omniboxValue, setOmniboxValue] = useState(activeTab.url);
@@ -349,10 +354,64 @@ export const BrowserChrome: React.FC = () => {
             </div>
           )}
 
+          {/* Firefox-style Downloads button (appears next to Settings while downloading, then auto-hides) */}
+          {(downloadsIndicatorVisible || downloadsOpen) && (() => {
+            const active = downloads.filter((d) => d.status === 'downloading' || d.status === 'paused');
+            const isDownloading = active.some((d) => d.status === 'downloading');
+            const avgPct = active.length
+              ? Math.round(
+                  active.reduce((sum, d) => sum + (d.totalMb > 0 ? Math.min(1, d.downloadedMb / d.totalMb) : 0), 0) /
+                    active.length *
+                    100
+                )
+              : 100;
+            return (
+              <button
+                type="button"
+                data-downloads-trigger="true"
+                onClick={() => {
+                  setShieldsOpen(false);
+                  setDownloadsOpen((open) => !open);
+                }}
+                aria-label={t('downloadsTab')}
+                aria-expanded={downloadsOpen}
+                title={t('downloadsTab')}
+                className={`relative h-8 px-2 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                  downloadsOpen || isDownloading
+                    ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+                    : 'text-light-shield-green dark:text-shield-green hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {active.length > 0 ? 'downloading' : 'download_done'}
+                </span>
+                {active.length > 0 && (
+                  <span className="text-[11px] font-mono font-semibold tabular-nums hidden sm:inline">
+                    {avgPct}%
+                  </span>
+                )}
+                {isDownloading && (
+                  <span
+                    className="absolute bottom-0.5 left-1.5 right-1.5 h-[2px] rounded-full bg-light-primary/25 dark:bg-electric-blue/25 overflow-hidden"
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="block h-full bg-light-primary dark:bg-electric-blue transition-all duration-300"
+                      style={{ width: `${Math.max(8, avgPct)}%` }}
+                    />
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
           {/* Account / Settings */}
           <button
             type="button"
-            onClick={() => openSettingsTab('settings-privacy')}
+            onClick={() => {
+              setDownloadsOpen(false);
+              openSettingsTab('settings-privacy');
+            }}
             aria-label={t('settings')}
             title={t('settings')}
             className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
@@ -399,8 +458,9 @@ export const BrowserChrome: React.FC = () => {
         </div>
       </div>
 
-      {/* Shields Popover Overlay */}
+      {/* Shields & Downloads Popover Overlays */}
       <ShieldsPopover />
+      <DownloadsPopover />
     </header>
   );
 };

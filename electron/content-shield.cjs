@@ -309,14 +309,27 @@ if (isYouTube) {
       return obj;
     }
 
+    function saveYtPlayerData(obj) {
+      try {
+        const pr = (obj && obj.playerResponse && typeof obj.playerResponse === 'object') ? obj.playerResponse : obj;
+        if (pr && typeof pr === 'object' && pr.videoDetails && pr.videoDetails.videoId) {
+          window.__rustnetYtPlayerData = pr;
+        }
+      } catch {}
+    }
+
     // 1. Intercept YouTube's initial SSR player object before player reads it
     try {
       let _ytInit = stripAds(window.ytInitialPlayerResponse);
+      saveYtPlayerData(_ytInit);
       Object.defineProperty(window, 'ytInitialPlayerResponse', {
         configurable: true,
         enumerable: true,
         get() { return _ytInit; },
-        set(val) { _ytInit = stripAds(val); },
+        set(val) {
+          _ytInit = stripAds(val);
+          saveYtPlayerData(_ytInit);
+        },
       });
     } catch {}
 
@@ -325,6 +338,9 @@ if (isYouTube) {
       const origJson = Response.prototype.json;
       Response.prototype.json = function (...args) {
         return origJson.apply(this, args).then((data) => {
+          if (data && typeof data === 'object' && (('streamingData' in data && 'videoDetails' in data) || (data.playerResponse && data.playerResponse.videoDetails))) {
+            saveYtPlayerData(data);
+          }
           if (!window.__rustnetShieldsEnabled) return data;
           if (data && typeof data === 'object' && ('adPlacements' in data || 'playerAds' in data || 'adSlots' in data || 'playerResponse' in data)) {
             return stripAds(data);
@@ -339,13 +355,16 @@ if (isYouTube) {
       const origParse = JSON.parse;
       JSON.parse = function (...args) {
         const res = origParse.apply(this, args);
-        if (
-          window.__rustnetShieldsEnabled &&
-          res &&
-          typeof res === 'object' &&
-          ('adPlacements' in res || 'playerAds' in res || 'adSlots' in res)
-        ) {
-          return stripAds(res);
+        if (res && typeof res === 'object') {
+          if (('streamingData' in res && 'videoDetails' in res) || (res.playerResponse && res.playerResponse.videoDetails)) {
+            saveYtPlayerData(res);
+          }
+          if (
+            window.__rustnetShieldsEnabled &&
+            ('adPlacements' in res || 'playerAds' in res || 'adSlots' in res)
+          ) {
+            return stripAds(res);
+          }
         }
         return res;
       };

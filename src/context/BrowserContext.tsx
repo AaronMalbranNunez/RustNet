@@ -79,9 +79,14 @@ interface BrowserContextValue {
   saveToReadingList: (item: Omit<ReadingListItem, 'id'>) => void;
   removeReadingItem: (id: string) => void;
   downloads: DownloadItem[];
+  downloadsOpen: boolean;
+  setDownloadsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  downloadsIndicatorVisible: boolean;
   toggleDownloadPause: (id: string) => void;
   cancelDownload: (id: string) => void;
   clearDownloads: () => void;
+  showDownloadInFolder: (dl: DownloadItem) => void;
+  openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
   removeHistoryItem: (id: string) => void;
   clearHistory: () => void;
@@ -243,6 +248,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
   const [shieldsOpen, setShieldsOpen] = useState(false);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [downloadsIndicatorVisible, setDownloadsIndicatorVisible] = useState(false);
+  const dlAutoCloseRef = React.useRef<number | null>(null);
+  const dlAutoHideRef = React.useRef<number | null>(null);
   const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => {
     const saved = readJson<Partial<PrivacySettings>>('rustnet_privacy', DEFAULT_PRIVACY);
@@ -262,7 +271,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [bangs, setBangs] = useState<BangItem[]>(() => readJson('rustnet_bangs', INITIAL_BANGS));
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson('rustnet_bookmarks', INITIAL_BOOKMARKS));
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() => readJson('rustnet_reading_list', INITIAL_READING_LIST));
-  const [downloads, setDownloads] = useState<DownloadItem[]>(() => INITIAL_DOWNLOADS);
+  const [downloads, setDownloads] = useState<DownloadItem[]>(() => (getDesktopBridge() ? [] : INITIAL_DOWNLOADS));
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
   const [extensions, setExtensions] = useState<ExtensionItem[]>(() => readJson('rustnet_extensions', INITIAL_EXTENSIONS));
   const [devMode, setDevMode] = useState(false);
@@ -334,14 +343,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.setItem('rustnet_extensions', JSON.stringify(extensions));
   }, [extensions]);
 
-  // Gentle simulated active download progress
+  // Gentle simulated active download progress (web preview only; real desktop downloads use Electron events)
   useEffect(() => {
-    const hasActive = downloads.some((d) => d.status === 'downloading');
-    if (!hasActive) return;
+    const hasSimulatedActive = downloads.some((d) => !d.isReal && d.status === 'downloading');
+    if (!hasSimulatedActive) return;
     const timer = window.setInterval(() => {
       setDownloads((prev) =>
         prev.map((d) => {
-          if (d.status !== 'downloading') return d;
+          if (d.isReal || d.status !== 'downloading') return d;
           const next = Math.min(d.totalMb, d.downloadedMb + 2.4);
           if (next >= d.totalMb) {
             return {
@@ -349,7 +358,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
               downloadedMb: d.totalMb,
               speedMbps: 0,
               status: 'completed',
-              timestamp: 'Just now',
+              timestamp: tRef.current('justNow'),
               icon: 'package_2',
               sha256Verified: true,
             };
@@ -360,6 +369,34 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }, 1500);
     return () => window.clearInterval(timer);
   }, [downloads]);
+
+  // Firefox-style auto-hide for downloads toolbar indicator once all downloads finish
+  useEffect(() => {
+    const hasActive = downloads.some((d) => d.status === 'downloading' || d.status === 'paused');
+    if (hasActive) {
+      if (dlAutoHideRef.current) {
+        window.clearTimeout(dlAutoHideRef.current);
+        dlAutoHideRef.current = null;
+      }
+      if (downloads.some((d) => d.isReal && d.status === 'downloading')) {
+        setDownloadsIndicatorVisible(true);
+      }
+      return;
+    }
+    if (downloadsIndicatorVisible && !downloadsOpen) {
+      if (dlAutoHideRef.current) window.clearTimeout(dlAutoHideRef.current);
+      dlAutoHideRef.current = window.setTimeout(() => {
+        setDownloadsIndicatorVisible(false);
+        dlAutoHideRef.current = null;
+      }, 8000);
+    }
+    return () => {
+      if (dlAutoHideRef.current) {
+        window.clearTimeout(dlAutoHideRef.current);
+        dlAutoHideRef.current = null;
+      }
+    };
+  }, [downloads, downloadsIndicatorVisible, downloadsOpen]);
 
   const setLang = useCallback((next: LangCode) => setLangState(next), []);
 
@@ -432,8 +469,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
-    bridge.setOverlayOpen(shieldsOpen);
-  }, [shieldsOpen]);
+    bridge.setOverlayOpen(shieldsOpen || downloadsOpen);
+  }, [shieldsOpen, downloadsOpen]);
 
   const tRef = React.useRef(t);
   tRef.current = t;
@@ -495,8 +532,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
 
     const unsubDl = bridge.onDownloadUpdate((dl) => {
+      let isNewStart = false;
       setDownloads((prev) => {
         const exists = prev.find((item) => item.id === dl.id);
+        isNewStart = !exists && dl.status === 'downloading';
         const entry: DownloadItem = {
           id: dl.id,
           filename: dl.filename,
@@ -510,10 +549,23 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           timestamp: dl.status === 'completed' ? tRef.current('justNow') : tRef.current('inProgress'),
           icon: dl.status === 'completed' ? 'package_2' : 'downloading',
           sha256Verified: dl.status === 'completed',
+          savePath: dl.savePath,
+          isReal: true,
         };
         if (exists) return prev.map((item) => (item.id === dl.id ? entry : item));
         return [entry, ...prev];
       });
+
+      setDownloadsIndicatorVisible(true);
+      if (isNewStart) {
+        setShieldsOpen(false);
+        setDownloadsOpen(true);
+        if (dlAutoCloseRef.current) window.clearTimeout(dlAutoCloseRef.current);
+        dlAutoCloseRef.current = window.setTimeout(() => {
+          setDownloadsOpen(false);
+          dlAutoCloseRef.current = null;
+        }, 4500);
+      }
     });
 
     return () => {
@@ -1003,23 +1055,65 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const toggleDownloadPause = useCallback((id: string) => {
+    const bridge = getDesktopBridge();
     setDownloads((prev) =>
       prev.map((d) => {
         if (d.id !== id) return d;
-        if (d.status === 'downloading') return { ...d, status: 'paused', speedMbps: 0 };
-        if (d.status === 'paused') return { ...d, status: 'downloading', speedMbps: 18.4 };
+        if (d.status === 'downloading') {
+          if (bridge && d.isReal) bridge.downloadAction(id, 'pause');
+          return { ...d, status: 'paused', speedMbps: 0 };
+        }
+        if (d.status === 'paused') {
+          if (bridge && d.isReal) bridge.downloadAction(id, 'resume');
+          return { ...d, status: 'downloading', speedMbps: d.isReal ? 12.0 : 18.4 };
+        }
         return d;
       })
     );
   }, []);
 
   const cancelDownload = useCallback((id: string) => {
+    const bridge = getDesktopBridge();
+    if (bridge) bridge.downloadAction(id, 'cancel');
     setDownloads((prev) => prev.filter((d) => d.id !== id));
   }, []);
 
   const clearDownloads = useCallback(() => {
     setDownloads([]);
+    setDownloadsIndicatorVisible(false);
+    setDownloadsOpen(false);
     showToast(t('downloadsClearedToast'));
+  }, [showToast, t]);
+
+  const showDownloadInFolder = useCallback(
+    (dl: DownloadItem) => {
+      const bridge = getDesktopBridge();
+      if (bridge) {
+        bridge
+          .showDownloadInFolder(dl.id, dl.filename)
+          .then((res) => {
+            if (!res?.ok) showToast(res?.error || t('downloadFolderError'));
+          })
+          .catch(() => showToast(t('downloadFolderError')));
+        return;
+      }
+      showToast(`${t('openedFolderToast')} ${dl.filename}`);
+    },
+    [showToast, t]
+  );
+
+  const openDownloadsFolder = useCallback(() => {
+    const bridge = getDesktopBridge();
+    if (bridge) {
+      bridge
+        .openDownloadsFolder()
+        .then((res) => {
+          if (!res?.ok) showToast(res?.error || t('downloadFolderError'));
+        })
+        .catch(() => showToast(t('downloadFolderError')));
+      return;
+    }
+    showToast(t('openDownloadsFolder'));
   }, [showToast, t]);
 
   const removeHistoryItem = useCallback((id: string) => {
@@ -1208,9 +1302,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         saveToReadingList,
         removeReadingItem,
         downloads,
+        downloadsOpen,
+        setDownloadsOpen,
+        downloadsIndicatorVisible,
         toggleDownloadPause,
         cancelDownload,
         clearDownloads,
+        showDownloadInFolder,
+        openDownloadsFolder,
         historyItems,
         removeHistoryItem,
         clearHistory,

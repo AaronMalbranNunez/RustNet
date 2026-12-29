@@ -1,5 +1,6 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const net = require('net');
 
 const {
@@ -70,6 +71,8 @@ let currentViewVisible = false;
 /** @type {number | null} */
 let viewportWidth = null;
 const wiredSessions = new WeakSet();
+const activeDownloadItems = new Map();
+const downloadSavePaths = new Map();
 let activeProxyConfig = { enabled: false, protocol: 'socks5', host: '127.0.0.1', port: 1080 };
 
 function sanitizeProxyHost(raw) {
@@ -137,81 +140,240 @@ function wireSessionShields(targetSession, isPrivate) {
   if (wiredSessions.has(targetSession)) return;
   wiredSessions.add(targetSession);
 
-  // Block ads, trackers, analytics, and popunder networks across all sites
-  targetSession.webRequest.onBeforeRequest((details, callback) => {
-    if (!shouldBlockRequest(details)) {
-      callback({ cancel: false });
-      return;
-    }
+  const pendingDownloadReferers = new Map();
+  const VIDEO_URL_RE = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)|\/videoplayback(\?|\/|$)|\/hls\/|\/playlist\.(m3u8|mpd)|\/master\.(m3u8|mpd)|mime=video|mime%3Dvideo/i;
+  const SEGMENT_RE = /\.(ts|m4s|vtt|srt|key)(\?|#|$)/i;
+  const EMBED_HOST_RE = /(jkanime\.net\/(um|c|jk|jkplayer)|streamwish|filemoon|mp4upload|doodstream|dood\.|voe\.sx|streamtape|mixdrop|ok\.ru\/videoembed|vidhide|luluvdo|yourupload|uqload|mega\.nz\/embed|youtube\.com\/embed|youtube-nocookie\.com\/embed|player\.vimeo\.com|dailymotion\.com\/embed)/i;
+  const YT_ITAG_QUALITY = {
+    '18': '360p',
+    '22': '720p',
+    '37': '1080p',
+    '134': '360p video',
+    '135': '480p video',
+    '136': '720p video',
+    '137': '1080p video',
+    '243': '360p video',
+    '244': '480p video',
+    '247': '720p video',
+    '248': '1080p video',
+    '271': '1440p video',
+    '298': '720p60 video',
+    '299': '1080p60 video',
+    '302': '720p60 video',
+    '303': '1080p60 video',
+    '308': '1440p60 video',
+    '313': '4K video',
+    '315': '4K60 video',
+    '396': '360p AV1',
+    '397': '480p AV1',
+    '398': '720p AV1',
+    '399': '1080p AV1',
+    '400': '1440p AV1',
+    '401': '4K AV1',
+  };
 
-    // Match the request back to its owning tab by webContentsId
-    let ownerId = null;
-    let ownerEntry = null;
+  function findTabByWebContentsId(wcId) {
     for (const [id, entry] of tabViews.entries()) {
-      if (!entry.view.webContents.isDestroyed() && entry.view.webContents.id === details.webContentsId) {
-        ownerId = id;
-        ownerEntry = entry;
-        break;
+      if (!entry.view.webContents.isDestroyed() && entry.view.webContents.id === wcId) {
+        return { id, entry };
+      }
+    }
+    return { id: null, entry: null };
+  }
+
+  function normalizeVideoUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      // For YouTube/googlevideo chunked streams, drop chunk params so download gets full stream
+      if (u.hostname.endsWith('googlevideo.com') && u.pathname.includes('videoplayback')) {
+        u.searchParams.delete('range');
+        u.searchParams.delete('rn');
+        u.searchParams.delete('rbuf');
+        u.searchParams.delete('ump');
+        return u.toString();
+      }
+      return rawUrl;
+    } catch {
+      return rawUrl;
+    }
+  }
+
+  function recordDetectedVideo(entry, rawUrl, opts = {}) {
+    if (!entry || !rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))) return;
+    if (SEGMENT_RE.test(rawUrl)) return;
+    const ct = String(opts.contentType || '').toLowerCase();
+    // Skip audio-only tracks
+    if (ct.startsWith('audio/')) return;
+    if (rawUrl.includes('googlevideo.com') && /mime(=|%3D)audio/i.test(rawUrl)) return;
+
+    const isSabr = ct.includes('yt-ump') || (rawUrl.includes('googlevideo.com') && /[?&]sabr=1(&|$)/i.test(rawUrl));
+    const cleanUrl = normalizeVideoUrl(rawUrl);
+    if (!entry.detectedMedia) entry.detectedMedia = new Map();
+
+    // Update size/format if already seen (e.g. captured first in onBeforeRequest, then enriched in onHeadersReceived)
+    const existing = entry.detectedMedia.get(cleanUrl);
+    if (existing) {
+      if (opts.sizeBytes && (!existing.sizeBytes || opts.sizeBytes > existing.sizeBytes)) {
+        existing.sizeBytes = opts.sizeBytes;
+      }
+      if (opts.format && existing.format === 'VIDEO') {
+        existing.format = opts.format;
+      }
+      if (opts.referer && !existing.referer) {
+        existing.referer = opts.referer;
+      }
+      if (isSabr) {
+        existing.format = 'SABR';
+        existing.isSabr = true;
+      }
+      return;
+    }
+
+    if (entry.detectedMedia.size >= 45) return;
+
+    let filename = opts.isEmbed ? 'reproductor' : 'video.mp4';
+    let dimensions;
+    let note;
+    let referer = opts.referer || undefined;
+    try {
+      const u = new URL(cleanUrl);
+      if (u.hostname.endsWith('googlevideo.com')) {
+        const itag = u.searchParams.get('itag') || '';
+        const qLabel = YT_ITAG_QUALITY[itag] || '';
+        const ext = /webm/i.test(u.searchParams.get('mime') || '') ? 'webm' : 'mp4';
+        dimensions = qLabel || undefined;
+        filename = isSabr
+          ? 'youtube-stream-sabr'
+          : `youtube-${qLabel ? qLabel.replace(/\s+/g, '-') : (itag || 'stream')}.${ext}`;
+        referer = 'https://www.youtube.com/';
+        if (isSabr) {
+          note = 'Flujo cifrado/segmentado de YouTube (SABR). Copiá el enlace YOUTUBE principal para descargarlo con yt-dlp.';
+        } else if (qLabel.includes('video')) {
+          note = 'Pista de solo video capturada de la red (sin audio).';
+        }
+      } else {
+        const seg = u.pathname.split('/').filter(Boolean).pop();
+        if (seg && seg.length > 1) filename = decodeURIComponent(seg).slice(0, 80);
+      }
+    } catch {}
+
+    const extMatch = cleanUrl.match(/\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i);
+    let format = opts.isEmbed ? 'EMBED' : isSabr ? 'SABR' : 'VIDEO';
+    if (!opts.isEmbed && !isSabr) {
+      if (extMatch) format = extMatch[1].toUpperCase();
+      else if (ct.includes('webm') || /mime(=|%3D)video%2Fwebm/i.test(cleanUrl)) format = 'WEBM';
+      else if (ct.includes('mpegurl') || /m3u8|\/hls\//i.test(cleanUrl)) format = 'M3U8';
+      else if (ct.includes('dash') || /\.mpd/i.test(cleanUrl)) format = 'MPD';
+      else if (ct.includes('mp4') || /videoplayback|mime(=|%3D)video/i.test(cleanUrl)) format = 'MP4';
+      else if (ct.startsWith('video/')) format = ct.split('/')[1].split(';')[0].toUpperCase() || 'MP4';
+    }
+
+    entry.detectedMedia.set(cleanUrl, {
+      kind: 'video',
+      url: cleanUrl,
+      filename,
+      format,
+      source: opts.isEmbed ? 'embed' : (cleanUrl.includes('googlevideo.com') ? 'youtube' : 'iframe'),
+      dimensions,
+      sizeBytes: opts.sizeBytes || undefined,
+      referer,
+      isEmbed: Boolean(opts.isEmbed),
+      isSabr,
+      note,
+    });
+  }
+
+  // Forward saved Referer header on downloads so streaming CDNs don't reply 403
+  targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const savedReferer = pendingDownloadReferers.get(details.url);
+    if (savedReferer) {
+      const requestHeaders = { ...details.requestHeaders, Referer: savedReferer };
+      try {
+        requestHeaders.Origin = new URL(savedReferer).origin;
+      } catch {}
+      callback({ requestHeaders });
+      return;
+    }
+    callback({ requestHeaders: details.requestHeaders });
+  });
+
+  // Block ads, trackers, analytics, and popunder networks across all sites, AND sniff cached/early video streams
+  targetSession.webRequest.onBeforeRequest((details, callback) => {
+    const { id: ownerId, entry: ownerEntry } = findTabByWebContentsId(details.webContentsId);
+
+    if (shouldBlockRequest(details)) {
+      if (!ownerEntry || ownerEntry.shieldsEnabled) {
+        if (ownerEntry && ownerId) {
+          ownerEntry.blocked += 1;
+          sendToRenderer('rustnet:blocked-count', { tabId: ownerId, count: ownerEntry.blocked });
+        }
+        callback({ cancel: true });
+        return;
       }
     }
 
-    if (!ownerEntry || ownerEntry.shieldsEnabled) {
-      if (ownerEntry && ownerId) {
-        ownerEntry.blocked += 1;
-        sendToRenderer('rustnet:blocked-count', { tabId: ownerId, count: ownerEntry.blocked });
+    // Sniff video/stream requests immediately (catches cached media, extensionless resourceType==='media', and SW YouTube streams)
+    if (details.url && (details.url.startsWith('http://') || details.url.startsWith('https://'))) {
+      let mediaOwner = ownerEntry;
+      if (!mediaOwner && details.url.includes('googlevideo.com') && activeTabId) {
+        const activeEntry = tabViews.get(activeTabId);
+        if (activeEntry && isYouTubeHost(activeEntry.url || '')) {
+          mediaOwner = activeEntry;
+        }
       }
-      callback({ cancel: true });
-      return;
+      if (mediaOwner) {
+        if (details.resourceType === 'media' || VIDEO_URL_RE.test(details.url)) {
+          recordDetectedVideo(mediaOwner, details.url, { referer: details.referrer || mediaOwner.url });
+        } else if (details.resourceType === 'subFrame' && EMBED_HOST_RE.test(details.url)) {
+          recordDetectedVideo(mediaOwner, details.url, { referer: details.referrer || mediaOwner.url, isEmbed: true });
+        }
+      }
     }
 
     callback({ cancel: false });
   });
 
-  // Capture real video/stream URLs across all frames & cross-origin iframes (e.g., JKAnime players)
-  const videoUrlRe = /\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i;
+  // Enrich video detections from HTTP response headers (handles disguised octet-stream, 206 Partial Content, HLS text/plain, YouTube SABR)
   targetSession.webRequest.onHeadersReceived((details, callback) => {
     try {
       const headers = details.responseHeaders || {};
-      const ctKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-type');
-      const clKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-length');
-      const ct = ctKey ? String(headers[ctKey][0] || '').toLowerCase() : '';
-      const cl = clKey ? Number(headers[clKey][0] || 0) || 0 : 0;
+      const getHeader = (name) => {
+        const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
+        return key ? String(headers[key][0] || '') : '';
+      };
+      const ct = getHeader('content-type').toLowerCase();
+      const cl = Number(getHeader('content-length') || 0) || 0;
+      const cr = getHeader('content-range');
+      let totalSize = cl;
+      const crMatch = cr.match(/\/(\d+)\s*$/);
+      if (crMatch) totalSize = Number(crMatch[1]) || totalSize;
 
       const isVideoMime =
         ct.startsWith('video/') ||
         ct.includes('mpegurl') ||
-        ct.includes('dash+xml');
-      const isVideoUrl = videoUrlRe.test(details.url || '');
+        ct.includes('dash+xml') ||
+        ct.includes('yt-ump');
+      const isDisguisedStream =
+        details.statusCode === 206 &&
+        (ct.includes('octet-stream') || ct.includes('binary') || !ct) &&
+        totalSize > 250 * 1024;
+      const isMediaType = details.resourceType === 'media';
+      const isVideoUrl = VIDEO_URL_RE.test(details.url || '');
 
-      if ((isVideoMime || isVideoUrl) && !details.url.includes('.ts?') && !details.url.endsWith('.ts')) {
-        for (const entry of tabViews.values()) {
-          if (!entry.view.webContents.isDestroyed() && entry.view.webContents.id === details.webContentsId) {
-            if (!entry.detectedMedia) entry.detectedMedia = new Map();
-            if (!entry.detectedMedia.has(details.url) && entry.detectedMedia.size < 40) {
-              let filename = 'video.mp4';
-              try {
-                const seg = new URL(details.url).pathname.split('/').filter(Boolean).pop();
-                if (seg) filename = decodeURIComponent(seg).slice(0, 80);
-              } catch {}
-              const extMatch = (details.url || '').match(/\.(mp4|webm|m4v|mov|ogv|mkv|m3u8|mpd)(\?|#|$)/i);
-              const format = extMatch
-                ? extMatch[1].toUpperCase()
-                : ct.includes('webm')
-                ? 'WEBM'
-                : ct.includes('mpegurl')
-                ? 'M3U8'
-                : 'MP4';
-              entry.detectedMedia.set(details.url, {
-                kind: 'video',
-                url: details.url,
-                filename,
-                format,
-                source: 'iframe',
-                sizeBytes: cl || undefined,
-              });
-            }
-            break;
+      if ((isVideoMime || isDisguisedStream || isMediaType || isVideoUrl) && !SEGMENT_RE.test(details.url || '')) {
+        let { entry } = findTabByWebContentsId(details.webContentsId);
+        if (!entry && (details.url || '').includes('googlevideo.com') && activeTabId) {
+          const activeEntry = tabViews.get(activeTabId);
+          if (activeEntry && isYouTubeHost(activeEntry.url || '')) {
+            entry = activeEntry;
           }
+        }
+        if (entry && !shouldBlockRequest(details)) {
+          recordDetectedVideo(entry, details.url, {
+            contentType: ct,
+            sizeBytes: totalSize,
+            referer: details.referrer || entry.url,
+          });
         }
       }
     } catch {
@@ -219,6 +381,13 @@ function wireSessionShields(targetSession, isPrivate) {
     }
     callback({ cancel: false });
   });
+
+  // Expose helper to register Referer before calling downloadURL
+  targetSession.__rustnetSetDownloadReferer = (url, referer) => {
+    if (!url || !referer) return;
+    pendingDownloadReferers.set(url, referer);
+    setTimeout(() => pendingDownloadReferers.delete(url), 60000);
+  };
 
   // Real download progress bridged back to RustNet Downloads view
   targetSession.on('will-download', (_event, item) => {
@@ -232,6 +401,21 @@ function wireSessionShields(targetSession, isPrivate) {
       // ignore
     }
     const totalMb = Number((item.getTotalBytes() / (1024 * 1024)).toFixed(1)) || 1;
+    const captureSavePath = () => {
+      try {
+        const sp = item.getSavePath();
+        if (sp) {
+          downloadSavePaths.set(id, sp);
+          return sp;
+        }
+      } catch {
+        // ignore
+      }
+      return downloadSavePaths.get(id) || '';
+    };
+
+    activeDownloadItems.set(id, item);
+    captureSavePath();
 
     sendToRenderer('rustnet:download-update', {
       id,
@@ -241,10 +425,12 @@ function wireSessionShields(targetSession, isPrivate) {
       totalMb,
       downloadedMb: 0,
       status: 'downloading',
+      savePath: captureSavePath() || undefined,
     });
 
     item.on('updated', () => {
       const receivedMb = Number((item.getReceivedBytes() / (1024 * 1024)).toFixed(1));
+      const sp = captureSavePath();
       sendToRenderer('rustnet:download-update', {
         id,
         filename,
@@ -253,18 +439,22 @@ function wireSessionShields(targetSession, isPrivate) {
         totalMb: Number((item.getTotalBytes() / (1024 * 1024)).toFixed(1)) || totalMb,
         downloadedMb: receivedMb,
         status: item.isPaused() ? 'paused' : 'downloading',
+        savePath: sp || undefined,
       });
     });
 
     item.once('done', (_ev, state) => {
+      const sp = captureSavePath();
+      activeDownloadItems.delete(id);
       sendToRenderer('rustnet:download-update', {
         id,
         filename,
         url,
         domain,
-        totalMb,
-        downloadedMb: totalMb,
+        totalMb: Number((item.getTotalBytes() / (1024 * 1024)).toFixed(1)) || totalMb,
+        downloadedMb: Number((item.getReceivedBytes() / (1024 * 1024)).toFixed(1)) || totalMb,
         status: state === 'completed' ? 'completed' : 'cancelled',
+        savePath: sp || undefined,
       });
     });
   });
@@ -388,7 +578,18 @@ function getOrCreateTabView(tabId, isPrivate) {
     if (entry.detectedMedia) entry.detectedMedia.clear();
     emitNavState();
   });
-  wc.on('did-navigate-in-page', () => {
+  wc.on('did-navigate-in-page', (_event, url) => {
+    if (isYouTubeHost(url || '')) {
+      let nextVid = '';
+      try {
+        const u = new URL(url);
+        nextVid = u.searchParams.get('v') || (u.pathname.match(/^\/(shorts|embed|live)\/([a-zA-Z0-9_-]{6,})/) || [])[2] || '';
+      } catch {}
+      if (entry.lastYtVideoId !== undefined && nextVid !== entry.lastYtVideoId && entry.detectedMedia) {
+        entry.detectedMedia.clear();
+      }
+      entry.lastYtVideoId = nextVid;
+    }
     emitNavState();
     applyTabAdShield(entry);
   });
@@ -605,13 +806,17 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
     const report = await entry.view.webContents.executeJavaScript(getAuditScript(), true);
     if (report && entry.detectedMedia && entry.detectedMedia.size > 0) {
       if (!report.media) report.media = { videos: [], images: [] };
-      const existing = new Set((report.media.videos || []).map((v) => v.url));
+      const videos = Array.isArray(report.media.videos) ? report.media.videos : [];
+      const existing = new Set(videos.map((v) => v.url));
+      const hasYouTubeItem = videos.some((v) => v.source === 'youtube' || v.format === 'YOUTUBE');
       for (const item of entry.detectedMedia.values()) {
-        if (!existing.has(item.url)) {
-          report.media.videos.unshift(item);
-          existing.add(item.url);
-        }
+        if (existing.has(item.url)) continue;
+        // Hide raw unplayable SABR binary chunks when the clean YouTube watch/direct entry is already present
+        if (item.isSabr && hasYouTubeItem) continue;
+        videos.push(item);
+        existing.add(item.url);
       }
+      report.media.videos = videos;
     }
     return { ok: true, report };
   } catch (err) {
@@ -625,6 +830,14 @@ ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
   try {
     const entry = tabViews.get(tabId);
     if (entry && !entry.view.webContents.isDestroyed()) {
+      const detected = entry.detectedMedia?.get(safe);
+      const isGv = safe.includes('googlevideo.com');
+      const ref = isGv
+        ? 'https://www.youtube.com/'
+        : (detected?.referer || entry.view.webContents.getURL() || entry.url);
+      if (ref && typeof entry.view.webContents.session.__rustnetSetDownloadReferer === 'function') {
+        entry.view.webContents.session.__rustnetSetDownloadReferer(safe, ref);
+      }
       entry.view.webContents.downloadURL(safe);
     } else if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.downloadURL(safe);
@@ -634,6 +847,56 @@ ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:show-download-in-folder', async (_event, { id, filename }) => {
+  try {
+    const trackedPath = id ? downloadSavePaths.get(id) : '';
+    if (trackedPath && fs.existsSync(trackedPath)) {
+      shell.showItemInFolder(trackedPath);
+      return { ok: true, mode: 'file' };
+    }
+    const downloadsDir = app.getPath('downloads');
+    if (filename && typeof filename === 'string') {
+      const safeName = path.basename(filename);
+      const candidate = path.join(downloadsDir, safeName);
+      if (candidate.startsWith(downloadsDir) && fs.existsSync(candidate)) {
+        shell.showItemInFolder(candidate);
+        return { ok: true, mode: 'file' };
+      }
+    }
+    const errMsg = await shell.openPath(downloadsDir);
+    if (errMsg) return { ok: false, error: errMsg };
+    return { ok: true, mode: 'folder' };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:open-downloads-folder', async () => {
+  try {
+    const downloadsDir = app.getPath('downloads');
+    const errMsg = await shell.openPath(downloadsDir);
+    if (errMsg) return { ok: false, error: errMsg };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.on('rustnet:download-action', (_event, { id, action }) => {
+  const item = id ? activeDownloadItems.get(id) : null;
+  if (!item) return;
+  try {
+    if (action === 'pause' && !item.isPaused()) item.pause();
+    else if (action === 'resume' && item.canResume()) item.resume();
+    else if (action === 'cancel') {
+      item.cancel();
+      activeDownloadItems.delete(id);
+    }
+  } catch {
+    // ignore if item already finished
   }
 });
 
