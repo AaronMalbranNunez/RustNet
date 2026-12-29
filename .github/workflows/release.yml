@@ -37,15 +37,20 @@ jobs:
         run: npx vite build --base=./
 
       - name: Generate App Icon
+        shell: pwsh
         run: |
-          mkdir -p build
+          New-Item -ItemType Directory -Force -Path build | Out-Null
           node -e '
             const fs = require("fs");
-            if (fs.existsSync("public/pwa-512x512.png") && !fs.existsSync("build/icon.png")) {
+            if (fs.existsSync("public/pwa-512x512.png")) {
               fs.copyFileSync("public/pwa-512x512.png", "build/icon.png");
             }
+            if (fs.existsSync("public/favicon.ico")) {
+              fs.copyFileSync("public/favicon.ico", "build/icon.ico");
+            } else if (fs.existsSync("public/pwa-512x512.png")) {
+              fs.copyFileSync("public/pwa-512x512.png", "build/icon.ico");
+            }
           '
-          convert public/pwa-512x512.png -define icon:auto-resize=256,128,64,48,32,16 build/icon.ico || cp public/favicon.ico build/icon.ico
 
       - name: Package Windows Installer (.exe)
         env:
