@@ -102,6 +102,8 @@ interface BrowserContextValue {
   showDownloadInFolder: (dl: DownloadItem) => void;
   openDownloadFile: (dl: DownloadItem) => void;
   retryDownload: (dl: DownloadItem) => void;
+  turboDownloadsEnabled: boolean;
+  toggleTurboDownloads: () => void;
   startTurboDownload: (url: string, filename?: string) => Promise<{ ok: boolean; error?: string }>;
   openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
@@ -296,6 +298,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson('rustnet_bookmarks', INITIAL_BOOKMARKS));
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() => readJson('rustnet_reading_list', INITIAL_READING_LIST));
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => (getDesktopBridge() ? [] : INITIAL_DOWNLOADS));
+  const [turboDownloadsEnabled, setTurboDownloadsEnabled] = useState<boolean>(() => {
+    const saved = localStorage.getItem('rustnet_turbo_downloads');
+    return saved === null ? true : saved === 'true';
+  });
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
   const [extensions, setExtensions] = useState<ExtensionItem[]>(() => {
     const saved = readJson<ExtensionItem[]>('rustnet_extensions', INITIAL_EXTENSIONS);
@@ -354,6 +360,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     localStorage.setItem('rustnet_privacy', JSON.stringify(privacy));
   }, [privacy]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_turbo_downloads', String(turboDownloadsEnabled));
+    getDesktopBridge()?.setTurboDownloads?.(turboDownloadsEnabled);
+  }, [turboDownloadsEnabled]);
   useEffect(() => {
     localStorage.setItem('rustnet_sync', JSON.stringify(sync));
   }, [sync]);
@@ -1247,7 +1257,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         else if (res?.error) showToast(res.error);
         return { ok: Boolean(res?.ok), error: res?.error };
       }
-      if (bridge?.turboDownload) {
+      if (turboDownloadsEnabled && bridge?.turboDownload) {
         const res = await bridge.turboDownload(safe, filename);
         if (res?.ok) {
           showToast(
@@ -1282,8 +1292,20 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return { ok: false, error: 'No se pudo iniciar la descarga' };
       }
     },
-    [activeTabId, showToast]
+    [activeTabId, showToast, turboDownloadsEnabled]
   );
+
+  const toggleTurboDownloads = useCallback(() => {
+    setTurboDownloadsEnabled((prev) => {
+      const next = !prev;
+      showToast(
+        next
+          ? '⚡ Descargas Turbo (4x) activadas'
+          : 'Descargas Turbo desactivadas (descarga normal)'
+      );
+      return next;
+    });
+  }, [showToast]);
 
   const retryDownload = useCallback(
     (dl: DownloadItem) => {
@@ -1566,6 +1588,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         showDownloadInFolder,
         openDownloadFile,
         retryDownload,
+        turboDownloadsEnabled,
+        toggleTurboDownloads,
         startTurboDownload,
         openDownloadsFolder,
         historyItems,

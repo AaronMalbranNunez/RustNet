@@ -11,6 +11,8 @@ export const DownloadsHistoryView: React.FC = () => {
     showDownloadInFolder,
     openDownloadFile,
     retryDownload,
+    turboDownloadsEnabled,
+    toggleTurboDownloads,
     startTurboDownload,
     openDownloadsFolder,
     historyItems,
@@ -123,6 +125,49 @@ export const DownloadsHistoryView: React.FC = () => {
 
       {activeSubTab === 'downloads' ? (
         <div className="space-y-4">
+          {/* Turbo Downloads ON/OFF Card */}
+          <div className="p-4 rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/85 border border-light-outline-variant/60 dark:border-dark-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  turboDownloadsEnabled
+                    ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green'
+                    : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[21px]" aria-hidden="true">bolt</span>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+                  Acelerador de descargas (Turbo 4x)
+                </div>
+                <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+                  {turboDownloadsEnabled
+                    ? 'Activado: divide descargas compatibles en 4 conexiones paralelas para mayor velocidad.'
+                    : 'Desactivado: las descargas usan una sola conexión estándar del navegador.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTurboDownloads}
+              aria-pressed={turboDownloadsEnabled}
+              className={`h-9 px-4 rounded-xl text-[13px] font-semibold border inline-flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer self-start sm:self-auto ${
+                turboDownloadsEnabled
+                  ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green border-light-shield-green-border/80 dark:border-shield-green-border/80 hover:brightness-105'
+                  : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border-light-outline-variant/70 dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-electric-blue'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  turboDownloadsEnabled ? 'bg-light-shield-green dark:bg-shield-green' : 'bg-current opacity-45'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{turboDownloadsEnabled ? 'Activado · Desactivar' : 'Desactivado · Activar'}</span>
+            </button>
+          </div>
+
           {/* Direct Link Turbo Downloader Bar */}
           <form
             onSubmit={handleTurboSubmit}
@@ -130,7 +175,7 @@ export const DownloadsHistoryView: React.FC = () => {
           >
             <div className="flex items-center gap-2 flex-1 min-w-0 h-10 px-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-electric-blue">
               <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-electric-blue shrink-0" aria-hidden="true">
-                bolt
+                {turboDownloadsEnabled ? 'bolt' : 'link'}
               </span>
               <input
                 type="text"
@@ -147,7 +192,7 @@ export const DownloadsHistoryView: React.FC = () => {
               className="h-10 px-4 rounded-xl bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
-              <span>{turboBusy ? 'Iniciando…' : 'Descargar Turbo'}</span>
+              <span>{turboBusy ? 'Iniciando…' : turboDownloadsEnabled ? 'Descargar Turbo' : 'Descargar'}</span>
             </button>
           </form>
 

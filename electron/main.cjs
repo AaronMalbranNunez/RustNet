@@ -448,6 +448,8 @@ const { getAuditScript, getOverflowCheckScript } = require('./audit-engine.cjs')
 const CHROME_HEIGHT = 84; // Matches BrowserChrome height (38px tab strip + 46px toolbar)
 
 let globalSiteSafetyEnabled = true;
+let globalTurboDownloadsEnabled = true;
+const bypassTurboUrls = new Set();
 
 async function applyTabAdShield(entry) {
   const wc = entry?.view?.webContents;
@@ -855,6 +857,7 @@ function wireSessionShields(targetSession, isPrivate) {
     const url = item.getURL();
     let filename = item.getFilename();
     const forcedName = pendingDownloadNames.get(url) || pendingDownloadNames.get(normalizeVideoUrl(url));
+    const refererHint = pendingDownloadReferers.get(url) || pendingDownloadReferers.get(normalizeVideoUrl(url)) || '';
     if (forcedName) {
       pendingDownloadNames.delete(url);
       pendingDownloadNames.delete(normalizeVideoUrl(url));
@@ -882,7 +885,8 @@ function wireSessionShields(targetSession, isPrivate) {
     } catch {
       // ignore
     }
-    const totalMb = Number((item.getTotalBytes() / (1024 * 1024)).toFixed(1)) || 1;
+    const initialTotalBytes = item.getTotalBytes();
+    const totalMb = Number((initialTotalBytes / (1024 * 1024)).toFixed(1)) || 1;
     const captureSavePath = () => {
       try {
         const sp = item.getSavePath();
@@ -896,21 +900,28 @@ function wireSessionShields(targetSession, isPrivate) {
       return downloadSavePaths.get(id) || '';
     };
 
-    activeDownloadItems.set(id, item);
-    captureSavePath();
+    let interceptedByTurbo = false;
+    let startedNormalUi = false;
 
-    sendToRenderer('rustnet:download-update', {
-      id,
-      filename,
-      url,
-      domain,
-      totalMb,
-      downloadedMb: 0,
-      status: 'downloading',
-      savePath: captureSavePath() || undefined,
-    });
+    const emitNormalStart = () => {
+      if (startedNormalUi || interceptedByTurbo) return;
+      startedNormalUi = true;
+      activeDownloadItems.set(id, item);
+      captureSavePath();
+      sendToRenderer('rustnet:download-update', {
+        id,
+        filename,
+        url,
+        domain,
+        totalMb: Number((item.getTotalBytes() / (1024 * 1024)).toFixed(1)) || totalMb,
+        downloadedMb: Number((item.getReceivedBytes() / (1024 * 1024)).toFixed(1)) || 0,
+        status: item.isPaused() ? 'paused' : 'downloading',
+        savePath: captureSavePath() || undefined,
+      });
+    };
 
     item.on('updated', () => {
+      if (interceptedByTurbo || !startedNormalUi) return;
       const receivedMb = Number((item.getReceivedBytes() / (1024 * 1024)).toFixed(1));
       const sp = captureSavePath();
       sendToRenderer('rustnet:download-update', {
@@ -926,8 +937,13 @@ function wireSessionShields(targetSession, isPrivate) {
     });
 
     item.once('done', (_ev, state) => {
-      const sp = captureSavePath();
       activeDownloadItems.delete(id);
+      if (interceptedByTurbo) return;
+      if (!startedNormalUi && state === 'completed') {
+        startedNormalUi = true;
+      }
+      if (!startedNormalUi) return;
+      const sp = captureSavePath();
       sendToRenderer('rustnet:download-update', {
         id,
         filename,
@@ -939,6 +955,66 @@ function wireSessionShields(targetSession, isPrivate) {
         savePath: sp || undefined,
       });
     });
+
+    const isHttpDownload = url.startsWith('http://') || url.startsWith('https://');
+    const shouldTryTurbo =
+      globalTurboDownloadsEnabled &&
+      isHttpDownload &&
+      !url.includes('googlevideo.com') &&
+      !bypassTurboUrls.has(url) &&
+      (initialTotalBytes === 0 || initialTotalBytes >= 2 * 1024 * 1024);
+
+    if (shouldTryTurbo) {
+      let itemFinishedEarly = false;
+      const markEarlyDone = () => {
+        itemFinishedEarly = true;
+      };
+      item.once('done', markEarlyDone);
+      try {
+        item.pause();
+      } catch {}
+
+      (async () => {
+        try {
+          const cookies = await targetSession.cookies.get({ url }).catch(() => []);
+          const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+          const extraHeaders = {};
+          if (cookieHeader) extraHeaders.Cookie = cookieHeader;
+          if (refererHint) extraHeaders.Referer = refererHint;
+          const ua = targetSession.getUserAgent?.() || app.userAgentFallback;
+          if (ua) extraHeaders['User-Agent'] = ua;
+
+          const meta = await probeUrlMeta(url, 6, extraHeaders, 2500);
+          if (!itemFinishedEarly && meta && meta.acceptRanges && meta.totalBytes >= 2 * 1024 * 1024) {
+            interceptedByTurbo = true;
+            item.removeListener('done', markEarlyDone);
+            activeDownloadItems.delete(id);
+            try {
+              item.cancel();
+            } catch {}
+            startTurboDownloadTask({
+              safeUrl: meta.finalUrl || url,
+              filename: filename || meta.filename,
+              extraHeaders,
+              preProbedMeta: meta,
+            }).catch(() => {});
+            return;
+          }
+        } catch {
+          // Probe failed or server rejected Range -> seamlessly continue standard Chromium download
+        }
+        item.removeListener('done', markEarlyDone);
+        if (!itemFinishedEarly && !interceptedByTurbo) {
+          try {
+            if (item.isPaused()) item.resume();
+          } catch {}
+          emitNormalStart();
+        }
+      })();
+      return;
+    }
+
+    emitNormalStart();
   });
 
   if (isPrivate) {
@@ -1517,6 +1593,10 @@ ipcMain.on('rustnet:set-site-safety', (_event, enabled) => {
   }
 });
 
+ipcMain.on('rustnet:set-turbo-downloads', (_event, enabled) => {
+  globalTurboDownloadsEnabled = Boolean(enabled);
+});
+
 ipcMain.on('rustnet:set-lang', (_event, langCode) => {
   if (typeof langCode === 'string' && langCode.trim()) {
     currentUiLang = langCode.trim().toLowerCase();
@@ -1853,7 +1933,7 @@ function filenameFromResponse(res, fallbackUrl) {
   return `descarga-${Date.now()}`;
 }
 
-function probeUrlMeta(rawUrl, redirectsLeft = 6) {
+function probeUrlMeta(rawUrl, redirectsLeft = 6, extraHeaders = {}, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     let parsed;
     try {
@@ -1865,14 +1945,18 @@ function probeUrlMeta(rawUrl, redirectsLeft = 6) {
       return reject(new Error('Solo se admiten enlaces http o https'));
     }
     const mod = parsed.protocol === 'https:' ? https : http;
+    const reqHeaders = {
+      'User-Agent': extraHeaders['User-Agent'] || 'Mozilla/5.0 RustNet-Browser/1.0',
+      Range: 'bytes=0-0',
+    };
+    if (extraHeaders.Cookie) reqHeaders.Cookie = extraHeaders.Cookie;
+    if (extraHeaders.Referer) reqHeaders.Referer = extraHeaders.Referer;
+
     const req = mod.request(
       parsed.toString(),
       {
         method: 'GET',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 RustNet-Browser/1.0',
-          Range: 'bytes=0-0',
-        },
+        headers: reqHeaders,
       },
       (res) => {
         const status = res.statusCode || 0;
@@ -1885,7 +1969,7 @@ function probeUrlMeta(rawUrl, redirectsLeft = 6) {
           } catch {
             return reject(new Error('Redirección inválida'));
           }
-          return resolve(probeUrlMeta(nextUrl, redirectsLeft - 1));
+          return resolve(probeUrlMeta(nextUrl, redirectsLeft - 1, extraHeaders, timeoutMs));
         }
         res.resume();
         req.destroy();
@@ -1907,27 +1991,26 @@ function probeUrlMeta(rawUrl, redirectsLeft = 6) {
         });
       }
     );
-    req.setTimeout(15000, () => req.destroy(new Error('Tiempo de espera agotado')));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('Tiempo de espera agotado')));
     req.on('error', reject);
     req.end();
   });
 }
 
-ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
-  const safe = safeHttpUrl(url);
-  if (!safe) return { ok: false, error: 'Enlace no válido' };
-
+async function startTurboDownloadTask({ safeUrl, filename, extraHeaders = {}, preProbedMeta = null }) {
   const id = `turbo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   let domain = 'web';
   try {
-    domain = new URL(safe).hostname.replace(/^www\./, '');
+    domain = new URL(safeUrl).hostname.replace(/^www\./, '');
   } catch {}
 
-  let meta;
-  try {
-    meta = await probeUrlMeta(safe);
-  } catch (err) {
-    return { ok: false, error: String(err?.message || err) };
+  let meta = preProbedMeta;
+  if (!meta) {
+    try {
+      meta = await probeUrlMeta(safeUrl, 6, extraHeaders);
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
   }
 
   const downloadsDir = app.getPath('downloads');
@@ -1937,7 +2020,7 @@ ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
   const displayName = path.basename(finalPath);
   const totalBytes = meta.totalBytes || 0;
   const totalMb = totalBytes > 0 ? Number((totalBytes / (1024 * 1024)).toFixed(1)) : 0;
-  const useParallel = meta.acceptRanges && totalBytes >= 2 * 1024 * 1024;
+  const useParallel = globalTurboDownloadsEnabled && meta.acceptRanges && totalBytes >= 2 * 1024 * 1024;
   const connections = useParallel ? 4 : 1;
 
   const state = {
@@ -1990,7 +2073,9 @@ ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
       if (state.cancelled) return reject(new Error('Cancelado'));
       const parsed = new URL(meta.finalUrl);
       const mod = parsed.protocol === 'https:' ? https : http;
-      const headers = { 'User-Agent': 'Mozilla/5.0 RustNet-Browser/1.0' };
+      const headers = { 'User-Agent': extraHeaders['User-Agent'] || 'Mozilla/5.0 RustNet-Browser/1.0' };
+      if (extraHeaders.Cookie) headers.Cookie = extraHeaders.Cookie;
+      if (extraHeaders.Referer) headers.Referer = extraHeaders.Referer;
       if (useParallel) headers.Range = `bytes=${start}-${end}`;
       const req = mod.get(parsed.toString(), { headers }, (res) => {
         const status = res.statusCode || 0;
@@ -2065,6 +2150,12 @@ ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
   })();
 
   return { ok: true, id, filename: displayName, parallel: useParallel, connections };
+}
+
+ipcMain.handle('rustnet:turbo-download', async (_event, { url, filename }) => {
+  const safe = safeHttpUrl(url);
+  if (!safe) return { ok: false, error: 'Enlace no válido' };
+  return startTurboDownloadTask({ safeUrl: safe, filename });
 });
 
 ipcMain.handle('rustnet:open-download-file', async (_event, { id, filename }) => {

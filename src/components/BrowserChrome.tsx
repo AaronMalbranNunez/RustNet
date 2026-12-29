@@ -43,6 +43,7 @@ export const BrowserChrome: React.FC = () => {
     downloadsOpen,
     setDownloadsOpen,
     downloadsIndicatorVisible,
+    turboDownloadsEnabled,
     omniboxFocusNonce,
   } = useBrowser();
 
@@ -694,47 +695,53 @@ export const BrowserChrome: React.FC = () => {
               </span>
             </button>
 
-            {/* Firefox-style Downloads button (auto-appears while downloading, then auto-hides) */}
-            {(downloadsIndicatorVisible || downloadsOpen) && (
-              <button
-                type="button"
-                data-downloads-trigger="true"
-                onClick={() => {
-                  setSafetyOpen(false);
-                  setShieldsOpen(false);
-                  setMobileMenuOpen(false);
-                  setDownloadsOpen((open) => !open);
-                }}
-                aria-label={t('downloadsTab')}
-                aria-expanded={downloadsOpen}
-                title={t('downloadsTab')}
-                className={`relative h-7 px-1.5 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
-                  downloadsOpen || isAnyDownloading
-                    ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
-                    : 'text-light-shield-green dark:text-shield-green hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  {activeDownloads.length > 0 ? 'downloading' : 'download_done'}
+            {/* Downloads button (always visible on desktop for 1-click access to downloads & Turbo toggle) */}
+            <button
+              type="button"
+              data-downloads-trigger="true"
+              onClick={() => {
+                setSafetyOpen(false);
+                setShieldsOpen(false);
+                setMobileMenuOpen(false);
+                setDownloadsOpen((open) => !open);
+              }}
+              aria-label={t('downloadsTab')}
+              aria-expanded={downloadsOpen}
+              title={`${t('downloadsTab')} · Turbo ${turboDownloadsEnabled ? 'ON (4x)' : 'OFF'}`}
+              className={`relative h-7 px-1.5 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+                downloadsOpen || isAnyDownloading
+                  ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+                  : downloadsIndicatorVisible
+                  ? 'text-light-shield-green dark:text-shield-green hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                {activeDownloads.length > 0 ? 'downloading' : downloadsIndicatorVisible ? 'download_done' : 'download'}
+              </span>
+              {turboDownloadsEnabled && activeDownloads.length === 0 && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-light-shield-green dark:bg-shield-green shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              {activeDownloads.length > 0 && (
+                <span className="text-[10.5px] font-mono font-semibold tabular-nums">
+                  {avgDownloadPct}%
                 </span>
-                {activeDownloads.length > 0 && (
-                  <span className="text-[10.5px] font-mono font-semibold tabular-nums">
-                    {avgDownloadPct}%
-                  </span>
-                )}
-                {isAnyDownloading && (
+              )}
+              {isAnyDownloading && (
+                <span
+                  className="absolute bottom-0.5 left-1 right-1 h-[2px] rounded-full bg-light-primary/25 dark:bg-electric-blue/25 overflow-hidden"
+                  aria-hidden="true"
+                >
                   <span
-                    className="absolute bottom-0.5 left-1 right-1 h-[2px] rounded-full bg-light-primary/25 dark:bg-electric-blue/25 overflow-hidden"
-                    aria-hidden="true"
-                  >
-                    <span
-                      className="block h-full bg-light-primary dark:bg-electric-blue transition-all duration-300"
-                      style={{ width: `${Math.max(8, avgDownloadPct)}%` }}
-                    />
-                  </span>
-                )}
-              </button>
-            )}
+                    className="block h-full bg-light-primary dark:bg-electric-blue transition-all duration-300"
+                    style={{ width: `${Math.max(8, avgDownloadPct)}%` }}
+                  />
+                </span>
+              )}
+            </button>
 
             {/* Compact Shields / Private Badge */}
             {activeTab.isPrivate ? (

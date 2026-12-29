@@ -34,6 +34,7 @@ export interface RustNetDesktopBridge {
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
   setSiteSafety?: (enabled: boolean) => void;
+  setTurboDownloads?: (enabled: boolean) => void;
   setLang?: (lang: string) => void;
   inspectAt?: (x: number, y: number) => void;
   setProxy: (cfg: {

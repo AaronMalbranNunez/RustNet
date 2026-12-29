@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   reload: (tabId) => ipcRenderer.send('rustnet:reload', { tabId }),
   setShields: (tabId, enabled) => ipcRenderer.send('rustnet:set-shields', { tabId, enabled }),
   setSiteSafety: (enabled) => ipcRenderer.send('rustnet:set-site-safety', Boolean(enabled)),
+  setTurboDownloads: (enabled) => ipcRenderer.send('rustnet:set-turbo-downloads', Boolean(enabled)),
   setLang: (lang) => ipcRenderer.send('rustnet:set-lang', String(lang || 'es')),
   inspectAt: (x, y) => ipcRenderer.send('rustnet:inspect-at', { x, y }),
   setProxy: (cfg) => ipcRenderer.invoke('rustnet:set-proxy', cfg),

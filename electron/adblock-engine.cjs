@@ -364,7 +364,7 @@ async function syncRemoteBlocklist(cacheFilePath) {
 
 // High-confidence ad/tracker/popunder URL paths
 const AD_PATH_RE =
-  /(\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/pop\.php|\/afu\.php|\/aclib\.js|\/invoke\.js|\/atoptions|\/script\/pop|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event|\/banners?\/|\/publicidad\/|\/vast[\w.-]*\.xml|\/vpaid[\w.-]*\.js|\/rtb\/|\/adclick|\/adview)/i;
+  /(\/youtubei\/v1\/player\/ad_break|\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/pop\.php|\/afu\.php|\/aclib\.js|\/invoke\.js|\/atoptions|\/script\/pop|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event|\/banners?\/|\/publicidad\/|\/vast[\w.-]*\.xml|\/vpaid[\w.-]*\.js|\/rtb\/|\/adclick|\/adview)/i;
 
 // Suspicious popunder / affiliate redirect query strings used by rotating streaming-site ads
 const AD_QUERY_RE =
@@ -504,6 +504,10 @@ const YOUTUBE_AD_CSS = `
   .ytd-merch-shelf-renderer,
   tp-yt-paper-dialog:has(ytd-enforcement-message-view-model) {
     display: none !important;
+  }
+  .html5-video-player.ad-showing .html5-main-video,
+  .html5-video-player.ad-interrupting .html5-main-video {
+    opacity: 0 !important;
   }
 `;
 

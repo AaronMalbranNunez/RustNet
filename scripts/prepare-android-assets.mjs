@@ -94,19 +94,36 @@ const androidContentShield = `(() => {
   }
 
   // YouTube ad stripper + live playerResponse cache for Analizar -> Multimedia
-  const AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
-  function stripAds(obj) {
+  const AD_ARRAY_KEYS = ['adPlacements', 'playerAds', 'adSlots'];
+  const AD_DEL_KEYS = ['adBreakHeartbeatParams', 'adBreakParams', 'adParams', 'adRequestConfig'];
+  function stripAds(obj, depth) {
     if (!window.__rustnetShieldsEnabled || !obj || typeof obj !== 'object') return obj;
+    const d = depth || 0;
+    if (d > 6) return obj;
     try {
-      for (const k of AD_KEYS) {
-        if (k in obj) {
-          if (Array.isArray(obj[k])) obj[k] = [];
-          else delete obj[k];
+      if (Array.isArray(obj)) {
+        for (let i = 0; i < obj.length && i < 60; i++) {
+          if (obj[i] && typeof obj[i] === 'object') stripAds(obj[i], d + 1);
         }
+        return obj;
       }
-      if (obj.playerResponse && typeof obj.playerResponse === 'object') stripAds(obj.playerResponse);
+      for (let i = 0; i < AD_ARRAY_KEYS.length; i++) {
+        const k = AD_ARRAY_KEYS[i];
+        if (k in obj) obj[k] = [];
+      }
+      for (let i = 0; i < AD_DEL_KEYS.length; i++) {
+        const k = AD_DEL_KEYS[i];
+        if (k in obj) delete obj[k];
+      }
+      if (obj.playerResponse && typeof obj.playerResponse === 'object') stripAds(obj.playerResponse, d + 1);
+      if (obj.response && typeof obj.response === 'object') stripAds(obj.response, d + 1);
     } catch {}
     return obj;
+  }
+  function shouldStripPayload(res) {
+    if (!window.__rustnetShieldsEnabled || !res || typeof res !== 'object') return false;
+    if (Array.isArray(res)) return res.length > 0 && res.length <= 20;
+    return 'adPlacements' in res || 'playerAds' in res || 'adSlots' in res || 'playerResponse' in res || 'response' in res;
   }
   function saveYtData(obj) {
     try {
@@ -116,13 +133,13 @@ const androidContentShield = `(() => {
   }
 
   try {
-    let _yt = stripAds(window.ytInitialPlayerResponse);
+    let _yt = stripAds(window.ytInitialPlayerResponse, 0);
     saveYtData(_yt);
     Object.defineProperty(window, 'ytInitialPlayerResponse', {
       configurable: true,
       enumerable: true,
       get() { return _yt; },
-      set(v) { _yt = stripAds(v); saveYtData(_yt); },
+      set(v) { _yt = stripAds(v, 0); saveYtData(_yt); },
     });
   } catch {}
 
@@ -131,7 +148,7 @@ const androidContentShield = `(() => {
     Response.prototype.json = function (...args) {
       return origJson.apply(this, args).then((d) => {
         if (d && typeof d === 'object' && (('streamingData' in d && 'videoDetails' in d) || (d.playerResponse && d.playerResponse.videoDetails))) saveYtData(d);
-        if (window.__rustnetShieldsEnabled && d && typeof d === 'object' && ('adPlacements' in d || 'playerAds' in d || 'adSlots' in d || 'playerResponse' in d)) return stripAds(d);
+        if (shouldStripPayload(d)) return stripAds(d, 0);
         return d;
       });
     };
@@ -143,13 +160,13 @@ const androidContentShield = `(() => {
       const res = origParse.apply(this, args);
       if (res && typeof res === 'object') {
         if (('streamingData' in res && 'videoDetails' in res) || (res.playerResponse && res.playerResponse.videoDetails)) saveYtData(res);
-        if (window.__rustnetShieldsEnabled && ('adPlacements' in res || 'playerAds' in res || 'adSlots' in res)) return stripAds(res);
+        if (shouldStripPayload(res)) return stripAds(res, 0);
       }
       return res;
     };
   } catch {}
 
-  const skipSels = ['.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern', '.ytp-ad-overlay-close-button', 'button[id^="skip-button"]'];
+  const skipSels = ['.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern', '.ytp-ad-skip-button-slot button', '.ytp-ad-overlay-close-button', 'button[id^="skip-button"]'];
   function tickAds() {
     if (!window.__rustnetShieldsEnabled) return;
     for (const s of skipSels) {
@@ -161,12 +178,14 @@ const androidContentShield = `(() => {
     if (player && player.classList && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) && v) {
       try {
         v.muted = true;
+        v.playbackRate = 16;
         if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
-        else v.playbackRate = 16;
       } catch {}
     }
   }
-  setInterval(tickAds, 350);
+  document.addEventListener('loadedmetadata', (ev) => { if (ev.target && ev.target.tagName === 'VIDEO') tickAds(); }, true);
+  document.addEventListener('durationchange', (ev) => { if (ev.target && ev.target.tagName === 'VIDEO') tickAds(); }, true);
+  setInterval(tickAds, 120);
 })();
 
 (() => {

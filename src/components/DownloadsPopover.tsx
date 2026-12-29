@@ -13,6 +13,8 @@ export const DownloadsPopover: React.FC = () => {
     retryDownload,
     openDownloadsFolder,
     openSettingsTab,
+    turboDownloadsEnabled,
+    toggleTurboDownloads,
     t,
   } = useBrowser();
 
@@ -77,6 +79,48 @@ export const DownloadsPopover: React.FC = () => {
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
           </button>
         </div>
+      </div>
+
+      {/* Turbo Downloads ON/OFF quick toggle */}
+      <div className="px-4 py-2.5 border-b border-light-outline-variant/35 dark:border-dark-outline-variant/55 bg-light-surface-container-low/65 dark:bg-dark-surface-container-low/55 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`material-symbols-outlined text-[18px] shrink-0 ${
+              turboDownloadsEnabled
+                ? 'text-light-shield-green dark:text-shield-green'
+                : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
+            }`}
+            aria-hidden="true"
+          >
+            bolt
+          </span>
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+              Descargas Turbo (4x)
+            </div>
+            <div className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+              {turboDownloadsEnabled ? 'Acelera archivos en 4 conexiones' : 'Modo descarga estándar'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={toggleTurboDownloads}
+          aria-pressed={turboDownloadsEnabled}
+          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+            turboDownloadsEnabled
+              ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green border-light-shield-green-border/80 dark:border-shield-green-border/80 hover:brightness-105'
+              : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/70 dark:border-dark-outline-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              turboDownloadsEnabled ? 'bg-light-shield-green dark:bg-shield-green' : 'bg-current opacity-50'
+            }`}
+            aria-hidden="true"
+          />
+          <span>{turboDownloadsEnabled ? 'Activado' : 'Desactivado'}</span>
+        </button>
       </div>
 
       <div className="divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 max-h-[300px] overflow-y-auto">
