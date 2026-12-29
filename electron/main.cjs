@@ -2042,10 +2042,24 @@ async function startTurboDownloadTask({ safeUrl, filename, extraHeaders = {}, pr
 
   let meta = preProbedMeta;
   if (!meta) {
-    try {
-      meta = await probeUrlMeta(safeUrl, 6, extraHeaders);
-    } catch (err) {
-      return { ok: false, error: String(err?.message || err) };
+    if (!globalTurboDownloadsEnabled) {
+      try {
+        const parsed = new URL(safeUrl);
+        meta = {
+          finalUrl: safeUrl,
+          totalBytes: 0,
+          acceptRanges: false,
+          filename: filename ? sanitizeDownloadTitle(filename) : decodeURIComponent(parsed.pathname.split('/').pop() || 'download.bin')
+        };
+      } catch {
+        meta = { finalUrl: safeUrl, totalBytes: 0, acceptRanges: false, filename: filename || 'download.bin' };
+      }
+    } else {
+      try {
+        meta = await probeUrlMeta(safeUrl, 6, extraHeaders);
+      } catch (err) {
+        meta = { finalUrl: safeUrl, totalBytes: 0, acceptRanges: false, filename: filename || 'download.bin' };
+      }
     }
   }
 
