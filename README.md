@@ -46,31 +46,7 @@
 
 ---
 
-## 📸 Screenshots / Capturas de Pantalla
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/desktop-home.jpg" alt="RustNet Home & Omnibox" />
-      <br />
-      <sub><strong>New Tab & Clean Omnibox</strong> · Cybernetic space-crab logo, favorites ★ & Shields badge</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/site-audit-mp4.jpg" alt="Site Audit & Turbo Downloads" />
-      <br />
-      <sub><strong>Site Inspector & Media Downloader</strong> · Single-file MP4 detection & 4x Turbo Downloads toggle</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
-      <img src="docs/screenshots/android-swipe-tabs.jpg" alt="Android Tab Switcher & Swipe Gestures" width="320" />
-      <br />
-      <sub><strong>Android Tab Switcher</strong> · Swipe left or right to close tabs (Firefox style) with synced adblock shields</sub>
-    </td>
-  </tr>
-</table>
-
----
 
 ## ✨ Features / Características
 
