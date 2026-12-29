@@ -41,7 +41,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
             </p>
           </div>
 
-          <nav className="space-y-1" aria-label={t('settingsTitle')}>
+          <nav className="flex lg:flex-col gap-1 overflow-x-auto no-scrollbar pb-1 lg:pb-0" aria-label={t('settingsTitle')}>
             {navItems.map((item) => {
               const isActive = item.route === activeRoute;
               return (
@@ -49,7 +49,7 @@ export const SettingsLayout: React.FC<SettingsLayoutProps> = ({
                   key={item.route}
                   type="button"
                   onClick={() => navigate(item.route)}
-                  className={`w-full px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-[13px] font-medium transition-colors text-left cursor-pointer ${
+                  className={`lg:w-full shrink-0 whitespace-nowrap px-3 py-2 lg:py-2.5 rounded-lg flex items-center gap-2 text-[13px] font-medium transition-colors text-left cursor-pointer ${
                     isActive
                       ? 'bg-light-primary/12 dark:bg-electric-blue/15 text-light-primary dark:text-electric-blue font-semibold'
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high hover:text-light-on-surface dark:hover:text-dark-on-surface'

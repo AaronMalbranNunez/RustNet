@@ -45,7 +45,7 @@ export const DownloadsHistoryView: React.FC = () => {
       title={t('downloadsTitle')}
       subtitle={t('downloadsSubtitle')}
       headerRight={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {activeSubTab === 'downloads' && (
             <button
               type="button"

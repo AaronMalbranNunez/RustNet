@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('rustnetDesktop', {
   setViewportWidth: (tabId, width) => ipcRenderer.invoke('rustnet:set-viewport', { tabId, width }),
   downloadMedia: (tabId, url, filename) =>
     ipcRenderer.invoke('rustnet:download-media', { tabId, url, filename }),
+  downloadWithYtDlp: (url, title) =>
+    ipcRenderer.invoke('rustnet:download-with-ytdlp', { url, title }),
   showDownloadInFolder: (id, filename) =>
     ipcRenderer.invoke('rustnet:show-download-in-folder', { id, filename }),
   openDownloadsFolder: () => ipcRenderer.invoke('rustnet:open-downloads-folder'),

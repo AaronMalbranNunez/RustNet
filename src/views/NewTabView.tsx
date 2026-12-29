@@ -26,10 +26,10 @@ export const NewTabView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-84px)] flex flex-col items-center justify-center px-4 sm:px-8 py-12 relative">
+    <div className="min-h-[calc(100vh-84px)] flex flex-col items-center justify-center px-4 sm:px-8 py-12 relative overflow-x-hidden">
       {/* Subtle ambient glow behind hero */}
       <div
-        className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 w-[560px] h-[260px] rounded-full bg-gradient-to-r from-electric-blue/15 via-brand-purple/15 to-brand-pink/15 blur-3xl"
+        className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 w-[560px] max-w-full h-[260px] rounded-full bg-gradient-to-r from-electric-blue/15 via-brand-purple/15 to-brand-pink/15 blur-3xl"
         aria-hidden="true"
       />
 

@@ -39,13 +39,16 @@ if (isHttpPage) {
       state.network.unshift(Object.assign({}, item, { timestamp: nowTime() }));
       if (state.network.length > MAX_NET) state.network.length = MAX_NET;
     };
+    const isExtErr = (v) => /(chrome|moz|safari-web|edge)-extension:\\/\\//i.test(String(v || ''));
     window.addEventListener('error', (ev) => {
+      if (isExtErr(ev && ev.filename) || isExtErr(ev && ev.error && ev.error.stack)) return;
       const msg = ev && ev.message ? String(ev.message) : 'Runtime script error';
       const src = ev && ev.filename ? String(ev.filename) + (ev.lineno ? ':' + ev.lineno : '') : '';
       pushError({ kind: 'error', message: msg, source: src });
     });
     window.addEventListener('unhandledrejection', (ev) => {
       const reason = ev && ev.reason;
+      if (isExtErr(reason && reason.stack) || isExtErr(reason)) return;
       const msg = reason && reason.message ? String(reason.message) : String(reason || 'Unhandled rejection');
       pushError({ kind: 'unhandledrejection', message: msg });
     });

@@ -2,6 +2,85 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const { spawn } = require('child_process');
+
+const activeYtDlpProcs = new Map();
+
+function isSafeYouTubeUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === 'youtube.com' ||
+      h === 'www.youtube.com' ||
+      h === 'm.youtube.com' ||
+      h === 'music.youtube.com' ||
+      h === 'youtu.be'
+    ) {
+      return u.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getYtDlpCandidates() {
+  const candidates = ['yt-dlp'];
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || '';
+    const userProfile = process.env.USERPROFILE || '';
+    if (localAppData) {
+      candidates.push(path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'));
+      const wingetPkgs = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+      if (fs.existsSync(wingetPkgs)) {
+        try {
+          for (const dir of fs.readdirSync(wingetPkgs)) {
+            if (dir.toLowerCase().includes('yt-dlp')) {
+              const p = path.join(wingetPkgs, dir, 'yt-dlp.exe');
+              if (fs.existsSync(p)) candidates.push(p);
+            }
+          }
+        } catch {}
+      }
+    }
+    if (userProfile) {
+      candidates.push(path.join(userProfile, 'scoop', 'shims', 'yt-dlp.exe'));
+    }
+    candidates.push('C:\\ProgramData\\chocolatey\\bin\\yt-dlp.exe');
+  } else {
+    candidates.push('/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp', '/usr/bin/yt-dlp');
+  }
+  return [...new Set(candidates)];
+}
+
+function resolveYtDlpBinary() {
+  const candidates = getYtDlpCandidates();
+  for (const c of candidates) {
+    if (c === 'yt-dlp') continue;
+    if (fs.existsSync(c)) return c;
+  }
+  return 'yt-dlp';
+}
+
+function parseSizeToMb(val, unit) {
+  const n = parseFloat(val);
+  if (!Number.isFinite(n)) return 0;
+  const u = String(unit || '').toLowerCase();
+  if (u === 'gib' || u === 'gb') return Number((n * 1024).toFixed(1));
+  if (u === 'kib' || u === 'kb') return Number((n / 1024).toFixed(2));
+  if (u === 'b') return Number((n / (1024 * 1024)).toFixed(2));
+  return Number(n.toFixed(1));
+}
+
+function sanitizeDownloadTitle(raw) {
+  return String(raw || 'youtube-video')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100) || 'youtube-video';
+}
 
 const {
   GLOBAL_AD_CSS,
@@ -809,12 +888,21 @@ ipcMain.handle('rustnet:run-audit', async (_event, { tabId }) => {
       const videos = Array.isArray(report.media.videos) ? report.media.videos : [];
       const existing = new Set(videos.map((v) => v.url));
       const hasYouTubeItem = videos.some((v) => v.source === 'youtube' || v.format === 'YOUTUBE');
+      let addedDirectGv = false;
       for (const item of entry.detectedMedia.values()) {
         if (existing.has(item.url)) continue;
         // Hide raw unplayable SABR binary chunks when the clean YouTube watch/direct entry is already present
         if (item.isSabr && hasYouTubeItem) continue;
+        if (!item.isSabr && item.url && item.url.includes('googlevideo.com')) addedDirectGv = true;
         videos.push(item);
         existing.add(item.url);
+      }
+      if (addedDirectGv) {
+        for (const v of videos) {
+          if (v.format === 'YOUTUBE' && v.note && v.note.includes('SABR')) {
+            v.note = 'Enlace principal del video (usá "Descargar (yt-dlp)" para video + audio en máxima calidad).';
+          }
+        }
       }
       report.media.videos = videos;
     }
@@ -848,6 +936,143 @@ ipcMain.handle('rustnet:download-media', async (_event, { tabId, url }) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
+});
+
+ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => {
+  const safeUrl = isSafeYouTubeUrl(url);
+  if (!safeUrl) return { ok: false, error: 'URL de YouTube no válida' };
+
+  const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
+  const installCommand = 'winget install yt-dlp.yt-dlp';
+  const bin = resolveYtDlpBinary();
+  const downloadsDir = app.getPath('downloads');
+  const cleanTitle = sanitizeDownloadTitle(title);
+  const displayFilename = `${cleanTitle}.mp4`;
+  const id = `ytdlp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const outputTemplate = path.join(downloadsDir, '%(title).120s.%(ext)s');
+
+  const args = [
+    '--newline',
+    '--no-warnings',
+    '--no-playlist',
+    '-f',
+    'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b',
+    '--merge-output-format',
+    'mp4',
+    '--print',
+    'after_move:RUSTNET_FILE:%(filepath)s',
+    '-o',
+    outputTemplate,
+    safeUrl,
+  ];
+
+  let proc;
+  try {
+    proc = spawn(bin, args, { shell: false, windowsHide: true });
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return { ok: false, missingYtDlp: true, installCommand, command };
+    }
+    return { ok: false, error: String(err?.message || err), command };
+  }
+
+  return await new Promise((resolve) => {
+    let settled = false;
+    let totalMb = 0;
+    let downloadedMb = 0;
+    let finalPath = '';
+    let finalFilename = displayFilename;
+    let lastErrorLine = '';
+
+    const emitUpdate = (status) => {
+      sendToRenderer('rustnet:download-update', {
+        id,
+        filename: finalFilename,
+        url: safeUrl,
+        domain: 'youtube.com',
+        totalMb: totalMb || downloadedMb || 0,
+        downloadedMb,
+        status,
+        savePath: finalPath || undefined,
+      });
+    };
+
+    const handleChunk = (buf, isErr) => {
+      const text = buf.toString('utf8');
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (line.startsWith('RUSTNET_FILE:')) {
+          const fp = line.slice('RUSTNET_FILE:'.length).trim();
+          if (fp) {
+            finalPath = fp;
+            finalFilename = path.basename(fp) || displayFilename;
+            downloadSavePaths.set(id, fp);
+          }
+          continue;
+        }
+        const m = line.match(/\[download\]\s+([\d.]+)%\s+of\s+~?([\d.]+)\s*(B|KiB|MiB|GiB|KB|MB|GB)/i);
+        if (m) {
+          const pct = Math.min(100, Math.max(0, parseFloat(m[1]) || 0));
+          const tot = parseSizeToMb(m[2], m[3]);
+          if (tot > 0) {
+            totalMb = tot;
+            downloadedMb = Number(((tot * pct) / 100).toFixed(1));
+          }
+          emitUpdate('downloading');
+          continue;
+        }
+        if (isErr && /error:/i.test(line)) {
+          lastErrorLine = line;
+        }
+      }
+    };
+
+    proc.once('error', (err) => {
+      activeYtDlpProcs.delete(id);
+      if (!settled) {
+        settled = true;
+        if (err && err.code === 'ENOENT') {
+          resolve({ ok: false, missingYtDlp: true, installCommand, command });
+        } else {
+          resolve({ ok: false, error: String(err?.message || err), command });
+        }
+      } else {
+        emitUpdate('cancelled');
+      }
+    });
+
+    proc.once('spawn', () => {
+      activeYtDlpProcs.set(id, proc);
+      emitUpdate('downloading');
+      if (!settled) {
+        settled = true;
+        resolve({ ok: true, id, filename: finalFilename });
+      }
+    });
+
+    proc.stdout?.on('data', (d) => handleChunk(d, false));
+    proc.stderr?.on('data', (d) => handleChunk(d, true));
+
+    proc.once('close', (code) => {
+      const wasActive = activeYtDlpProcs.delete(id);
+      if (!wasActive && settled) {
+        // Already cancelled by user
+        return;
+      }
+      if (code === 0) {
+        if (!totalMb && downloadedMb) totalMb = downloadedMb;
+        if (totalMb) downloadedMb = totalMb;
+        emitUpdate('completed');
+      } else {
+        emitUpdate('cancelled');
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, error: lastErrorLine || 'yt-dlp terminó con error', command });
+        }
+      }
+    });
+  });
 });
 
 ipcMain.handle('rustnet:show-download-in-folder', async (_event, { id, filename }) => {
@@ -886,6 +1111,25 @@ ipcMain.handle('rustnet:open-downloads-folder', async () => {
 });
 
 ipcMain.on('rustnet:download-action', (_event, { id, action }) => {
+  const ytProc = id ? activeYtDlpProcs.get(id) : null;
+  if (ytProc) {
+    if (action === 'cancel') {
+      activeYtDlpProcs.delete(id);
+      try {
+        ytProc.kill();
+      } catch {}
+      sendToRenderer('rustnet:download-update', {
+        id,
+        filename: 'YouTube video',
+        url: '',
+        domain: 'youtube.com',
+        totalMb: 0,
+        downloadedMb: 0,
+        status: 'cancelled',
+      });
+    }
+    return;
+  }
   const item = id ? activeDownloadItems.get(id) : null;
   if (!item) return;
   try {

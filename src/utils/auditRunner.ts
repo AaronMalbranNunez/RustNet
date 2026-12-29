@@ -101,7 +101,10 @@ export function installLocalAuditCollectors(): void {
     if (state.network.length > 120) state.network.length = 120;
   };
 
+  const isExtensionSource = (val: string) => /^(chrome|moz|safari-web|edge)-extension:\/\//i.test(val) || /(chrome|moz|safari-web|edge)-extension:\/\//i.test(val);
+
   window.addEventListener('error', (ev) => {
+    if (isExtensionSource(ev.filename || '') || isExtensionSource(String(ev.error?.stack || ''))) return;
     pushError({
       kind: 'error',
       message: ev.message || 'Runtime error',
@@ -110,7 +113,8 @@ export function installLocalAuditCollectors(): void {
   });
 
   window.addEventListener('unhandledrejection', (ev) => {
-    const reason = ev.reason as { message?: string } | undefined;
+    const reason = ev.reason as { message?: string; stack?: string } | undefined;
+    if (isExtensionSource(String(reason?.stack || '')) || isExtensionSource(String(ev.reason || ''))) return;
     pushError({
       kind: 'unhandledrejection',
       message: reason?.message || String(ev.reason || 'Unhandled rejection'),

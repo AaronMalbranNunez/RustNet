@@ -45,7 +45,7 @@ export const DownloadsPopover: React.FC = () => {
       ref={panelRef}
       role="dialog"
       aria-label={t('downloadsTab')}
-      className="fixed top-[92px] right-4 sm:right-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)] overflow-hidden"
+      className="fixed top-[calc(env(safe-area-inset-top)+128px)] sm:top-[92px] right-4 sm:right-20 z-50 w-[348px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-144px)] overflow-y-auto bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-xl rounded-xl border border-light-outline-variant/60 dark:border-dark-outline-variant shadow-[0_24px_56px_-12px_rgba(0,0,0,0.45)]"
     >
       <div className="px-4 py-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

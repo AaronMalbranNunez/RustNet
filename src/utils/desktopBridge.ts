@@ -22,9 +22,11 @@ export interface DesktopDownloadUpdate {
 
 export interface RustNetDesktopBridge {
   isDesktop: true;
+  isAndroid?: boolean;
   openUrl: (tabId: string, url: string, isPrivate: boolean) => void;
   syncTab: (tabId: string, visible: boolean, pauseMedia?: boolean) => void;
   setOverlayOpen: (open: boolean) => void;
+  setChromeHeight?: (px: number) => void;
   closeTab: (tabId: string) => void;
   goBack: (tabId: string) => void;
   goForward: (tabId: string) => void;
@@ -58,6 +60,18 @@ export interface RustNetDesktopBridge {
     url: string,
     filename?: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  downloadWithYtDlp?: (
+    url: string,
+    title?: string
+  ) => Promise<{
+    ok: boolean;
+    id?: string;
+    filename?: string;
+    missingYtDlp?: boolean;
+    installCommand?: string;
+    command?: string;
+    error?: string;
+  }>;
   showDownloadInFolder: (
     id: string,
     filename?: string

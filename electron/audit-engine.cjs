@@ -28,7 +28,10 @@ function getCollectorBootstrapScript() {
       if (state.network.length > MAX_NET) state.network.length = MAX_NET;
     };
 
+    const isExtErr = (v) => /(chrome|moz|safari-web|edge)-extension:\\/\\//i.test(String(v || ''));
+
     window.addEventListener('error', (ev) => {
+      if (isExtErr(ev && ev.filename) || isExtErr(ev && ev.error && ev.error.stack)) return;
       const msg = ev && ev.message ? String(ev.message) : 'Runtime script error';
       const src = ev && ev.filename ? String(ev.filename) + (ev.lineno ? ':' + ev.lineno : '') : '';
       pushError({ kind: 'error', message: msg, source: src });
@@ -36,6 +39,7 @@ function getCollectorBootstrapScript() {
 
     window.addEventListener('unhandledrejection', (ev) => {
       const reason = ev && ev.reason;
+      if (isExtErr(reason && reason.stack) || isExtErr(reason)) return;
       const msg = reason && reason.message ? String(reason.message) : String(reason || 'Unhandled rejection');
       pushError({ kind: 'unhandledrejection', message: msg });
     });
@@ -746,8 +750,8 @@ function getAuditScript() {
           filename: cleanTitle,
           format: 'YOUTUBE',
           note: addedDirect > 0
-            ? 'Enlace principal del video (útil para copiar en yt-dlp/VLC en máxima calidad).'
-            : 'YouTube protege la descarga directa (cifrado / SABR). Copiá este enlace para descargarlo con yt-dlp o abrirlo aparte.',
+            ? 'Enlace principal del video (usá "Descargar (yt-dlp)" para video + audio en máxima calidad).'
+            : 'YouTube cifra la descarga directa (SABR). Usá "Descargar (yt-dlp)" en PC o copiá el comando yt-dlp.',
         });
       }
       if (vd.thumbnail && Array.isArray(vd.thumbnail.thumbnails) && vd.thumbnail.thumbnails.length > 0) {
