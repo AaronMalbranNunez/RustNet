@@ -28,6 +28,8 @@ jobs:
         run: npx vite build --base=./
 
       - name: Package Windows Setup (.exe)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx electron-builder --win nsis --x64 --publish never
 
       - name: Upload Windows Installer

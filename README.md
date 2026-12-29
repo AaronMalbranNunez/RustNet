@@ -2,31 +2,35 @@
   <img src="public/pwa-512x512.png" alt="RustNet Logo" width="96" height="96" />
   <h1>RustNet Browser</h1>
   <p>
-    <strong>A lightweight, privacy-first web browser built with Rust & Tauri v2</strong>
+    <strong>A fast, privacy-first web browser built with Electron (Chromium), React, Android WebView & Rust</strong>
     <br />
-    <sub>Navegador web ligero y enfocado en privacidad construido con Rust y Tauri v2</sub>
+    <sub>Navegador web enfocado en privacidad construido con Electron (Chromium), React, Android y módulo Rust</sub>
   </p>
   <p>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge" alt="MIT License" />
     </a>
+    <a href="https://www.electronjs.org/">
+      <img src="https://img.shields.io/badge/Electron-Chromium-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
+    </a>
+    <a href="https://react.dev/">
+      <img src="https://img.shields.io/badge/React-19%20%2B%20TypeScript-3B82F6?style=for-the-badge&logo=react&logoColor=white" alt="React & TypeScript" />
+    </a>
     <a href="https://www.rust-lang.org/">
-      <img src="https://img.shields.io/badge/Rust-1.77%2B-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Version" />
+      <img src="https://img.shields.io/badge/Rust-VPN%20Proxy-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Proxy Module" />
     </a>
-    <a href="https://v2.tauri.app/">
-      <img src="https://img.shields.io/badge/Tauri-v2-FFC131?style=for-the-badge&logo=tauri&logoColor=black" alt="Tauri v2" />
+    <a href="https://github.com/AaronMalbranNunez/Browser-Rust/actions/workflows/build-windows.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/AaronMalbranNunez/Browser-Rust/build-windows.yml?style=for-the-badge&logo=githubactions&label=Windows%20Build" alt="Windows Build" />
     </a>
-    <a href="https://github.com/AaronMalbranNunez/RustNet/actions/workflows/release.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/AaronMalbranNunez/RustNet/release.yml?style=for-the-badge&logo=githubactions&label=Build" alt="Build Status" />
-    </a>
-    <a href="https://github.com/AaronMalbranNunez/RustNet/releases">
-      <img src="https://img.shields.io/github/v/release/AaronMalbranNunez/RustNet?style=for-the-badge&color=3B82F6&label=Release" alt="Latest Release" />
+    <a href="https://github.com/AaronMalbranNunez/Browser-Rust/releases">
+      <img src="https://img.shields.io/github/v/release/AaronMalbranNunez/Browser-Rust?style=for-the-badge&color=A855F7&label=Release" alt="Latest Release" />
     </a>
   </p>
   <p>
     <a href="#-features--características">Features</a> ·
     <a href="#-screenshots--capturas-de-pantalla">Screenshots</a> ·
     <a href="#-installation--instalación">Installation</a> ·
+    <a href="#-architecture--arquitectura">Architecture</a> ·
     <a href="#-roadmap">Roadmap</a> ·
     <a href="CONTRIBUTING.md">Contributing</a>
   </p>
@@ -36,15 +40,13 @@
 
 ## 📖 Overview / Descripción
 
-**EN:** **RustNet** is a modern, privacy-focused desktop web browser powered by **Rust** and **Tauri v2**. Designed for speed and minimal footprint, it protects your browsing with built-in tracker & ad blocking, security indicators, isolated private sessions, and clean productivity tools—without heavy telemetry.
+**EN:** **RustNet** is a modern, privacy-focused browser for **Windows PC** and **Android**. On desktop it runs a real **Chromium (`WebContentsView`) engine via Electron** paired with a **React 19 + TypeScript + Tailwind CSS** UI, delivering network & DOM ad/popup blocking, instant YouTube ad skipping, 4-connection Turbo Downloads, MP4 video saving, Site Audit tools, and an optional **Rust** SOCKS5 proxy module (`vpn-rust/`). On Android it ships as a **Capacitor + native Java WebView** APK with swipe-to-close tabs and unified Shields rules.
 
-**ES:** **RustNet** es un navegador de escritorio moderno enfocado en la privacidad, desarrollado con **Rust** y **Tauri v2**. Pensado para ser rápido y ligero, protege tu navegación con bloqueo integrado de anuncios y rastreadores, semáforo de seguridad web, pestañas privadas aisladas y herramientas útiles sin telemetría invasiva.
+**ES:** **RustNet** es un navegador moderno enfocado en la privacidad para **Windows PC** y **Android**. En escritorio utiliza un motor real **Chromium (`WebContentsView`) con Electron** y una interfaz en **React 19 + TypeScript + Tailwind CSS**, ofreciendo bloqueo de anuncios y popups a nivel de red y DOM, salto instantáneo de anuncios en YouTube, **Descargas Turbo (4x)** con interruptor Activar/Desactivar, descarga de videos en `.mp4`, analizador de sitios y un módulo proxy/VPN en **Rust** (`vpn-rust/`). En Android funciona como APK nativo con **Capacitor + Java WebView** y gestos tipo Firefox.
 
 ---
 
 ## 📸 Screenshots / Capturas de Pantalla
-
-> Replace or update the images inside `docs/screenshots/` anytime to showcase new releases.
 
 <table>
   <tr>
@@ -56,15 +58,14 @@
     <td align="center" width="50%">
       <img src="docs/screenshots/site-audit-mp4.jpg" alt="Site Audit & Turbo Downloads" />
       <br />
-      <sub><strong>Site Inspector & Downloads</strong> · Media detection & fast multi-stream manager</sub>
+      <sub><strong>Site Inspector & Media Downloader</strong> · Single-file MP4 detection & 4x Turbo Downloads</sub>
     </td>
   </tr>
   <tr>
     <td align="center" colspan="2">
-      <!-- Placeholder for additional screenshot: add docs/screenshots/privacy-shields.png and update src below -->
-      <img src="docs/screenshots/android-swipe-tabs.jpg" alt="Tab Switcher & Gestures Preview" width="320" />
+      <img src="docs/screenshots/android-swipe-tabs.jpg" alt="Android Tab Switcher & Swipe Gestures" width="320" />
       <br />
-      <sub><strong>Tab Management Preview</strong> · Normal & Private groups with quick swipe/close controls</sub>
+      <sub><strong>Android Tab Switcher</strong> · Swipe left or right to close tabs (Firefox style)</sub>
     </td>
   </tr>
 </table>
@@ -75,56 +76,70 @@
 
 | Feature / Característica | Description (EN) | Descripción (ES) | Status |
 | :--- | :--- | :--- | :---: |
-| **Shields Ad & Tracker Blocker** | Blocks ads, trackers, analytics, and aggressive popups at network & DOM level | Bloquea anuncios, rastreadores, analítica y popunders a nivel de red y DOM | ✅ Ready |
+| **Shields Ad & Popup Blocker** | Blocks ad networks, YouTube pre-rolls, popunders, push prompts & Shadow DOM ad modals | Bloquea redes de anuncios, ads en YouTube, popunders, notificaciones push y modales falsos | ✅ Ready |
+| **Turbo Downloads (4x) Toggle** | Multi-connection (4x) file accelerator with quick ON/OFF switch & single-file MP4 YouTube saving | Acelerador en 4 conexiones con botón Activar/Desactivar y descarga directa de YouTube en `.mp4` | ✅ Ready |
 | **Web Safety Traffic Light** | Green / Yellow / Red risk indicator in the omnibox, search results & bookmarks | Semáforo Verde / Amarillo / Rojo en barra de direcciones, búsquedas y favoritos | ✅ Ready |
-| **Isolated Private Tabs** | Separate non-persistent storage/cookies cleared when closed | Pestañas privadas aisladas que limpian cookies y caché al cerrarse | ✅ Ready |
-| **Favorites ★ & Quick Search** | One-click bookmark star, keyboard-ready blank omnibox & custom search bangs (`!yt`, `!gh`, `!w`) | Estrella de favoritos en 1 clic, barra limpia al abrir `+` y comandos rápidos (`!yt`, `!gh`) | ✅ Ready |
-| **Site Audit & Media Tools** | Inspect DOM, network requests, SEO, console errors & downloadable media | Inspector de sitio: red, errores, SEO, accesibilidad y detector multimedia | ✅ Ready |
-| **Classic Context Menu** | Back/Forward, Copy/Paste, Save Page/Image, Translate & Inspect Element | Menú contextual clásico: guardar imagen/página, traducir, copiar e inspeccionar | ✅ Ready |
-| **Reader Mode & Fullscreen** | Distraction-free reading view and true edge-to-edge HTML5 video fullscreen | Modo lectura sin distracciones y pantalla completa real para videos | ✅ Ready |
+| **Isolated Private Tabs** | Separate non-persistent Electron/WebView partitions cleared on close | Pestañas privadas aisladas que borran cookies y caché al cerrarse | ✅ Ready |
+| **Favorites ★ & Clean Omnibox** | One-click bookmark star, auto-focused blank omnibox on `+` & quick bangs (`!yt`, `!gh`, `!w`) | Estrella de favoritos, barra limpia autoenfocada al abrir `+` y comandos rápidos (`!yt`, `!gh`) | ✅ Ready |
+| **Site Audit & Context Menu** | Inspect network, SEO, errors & media + right-click menu (Save, Translate, Inspect) | Inspector de sitio (red, SEO, errores, multimedia) + menú contextual clásico al clic derecho | ✅ Ready |
+| **Android Swipe Tabs** | Native WebView browser APK with Firefox-style swipe left/right tab dismissal | Versión Android APK con WebView nativo y gestos de deslizar para cerrar pestañas | ✅ Ready |
+| **Rust Proxy Tunnel (`vpn-rust`)** | Local SOCKS5/HTTP tunnel companion crate written in Rust | Módulo complementario en Rust para túnel proxy local SOCKS5/HTTP | 🔧 Companion |
+
+---
+
+## 🧱 Architecture / Arquitectura
+
+- **`electron/`** — Desktop Chromium host (`main.cjs`, `preload.cjs`, `adblock-engine.cjs`, `content-shield.cjs`, `audit-engine.cjs`)
+- **`src/`** — Shared React 19 + TypeScript + Tailwind CSS browser chrome, tabs, Downloads, Settings & Site Audit UI
+- **`android-native/`** — Native Android `WebView` + adblock asset sync (`scripts/prepare-android-assets.mjs`) packaged with Capacitor
+- **`vpn-rust/`** — Rust Cargo crate for local privacy proxy/tunnel testing
 
 ---
 
 ## 🗺️ Roadmap
 
-- [x] Core browser shell with **Rust + Tauri v2** architecture
-- [x] Integrated **Shields** tracker/ad blocker & **Traffic Light** safety scoring
-- [x] Tab management, Private Sessions, Favorites (`★`) & Site Audit tools
-- [x] Automated **Windows (`.exe` / `.msi`)** release pipeline via GitHub Actions
-- [ ] Built-in **SOCKS5 / WireGuard** privacy tunnel integration (`vpn-rust`)
-- [ ] Cross-platform builds for **macOS (`.dmg`)** & **Linux (`.AppImage` / `.deb`)**
-- [ ] Encrypted local-first bookmark & settings sync
-- [ ] Extension API & custom filter list subscriptions (`AdGuard` / `uBlock` format)
+- [x] Desktop Chromium engine (`WebContentsView` + `electron-builder` `.exe` installer)
+- [x] Network & DOM **Shields** (YouTube zero-wait skip + anti-popunder + push modal blocker)
+- [x] **Turbo Downloads (4x)** ON/OFF switch & single-file `.mp4` YouTube downloads
+- [x] Android APK pipeline with Firefox-style swipe tab gestures
+- [x] Automated GitHub Actions builds for Windows (`.exe`) and Android (`.apk`)
+- [ ] Tighter automatic startup integration with `vpn-rust` proxy daemon
+- [ ] macOS (`.dmg`) & Linux (`.AppImage`) packaged builds
+- [ ] Custom filter list subscriptions (`AdGuard` / `uBlock` syntax)
 
 ---
 
 ## 🚀 Installation / Instalación
 
-### Option 1: Download Installer (Windows)
-1. Go to the **[Releases](https://github.com/AaronMalbranNunez/RustNet/releases)** page.
-2. Download the latest Windows installer (`RustNet_x.x.x_x64-setup.exe` or `RustNet_x.x.x_x64_en-US.msi`).
+### Option 1: Download Prebuilt Installer (Windows `.exe` / Android `.apk`)
+1. Go to **[Releases](https://github.com/AaronMalbranNunez/Browser-Rust/releases)** (or **[Actions](https://github.com/AaronMalbranNunez/Browser-Rust/actions)** artifacts).
+2. Download **`RustNet-Browser-Setup-1.0.0.exe`** for Windows PC or **`RustNet-Browser-Android.apk`** for Android.
 3. Run the installer and launch **RustNet Browser**.
 
-### Option 2: Build from Source / Compilar desde el código fuente
+### Option 2: Build from Source on Windows / Compilar en PC
 
 #### Prerequisites / Requisitos
-- [Rust & Cargo](https://www.rust-lang.org/tools/install) (`1.77+`)
 - [Node.js LTS](https://nodejs.org/) (`20+`)
-- [Tauri v2 Prerequisites](https://v2.tauri.app/start/prerequisites/) (Windows: WebView2 & Microsoft C++ Build Tools)
+- *(Optional)* [Rust & Cargo](https://www.rust-lang.org/tools/install) if building `vpn-rust/`
 
+**1-Click Windows Script / Script automático en Windows:**
+Double-click **`instalar-windows.bat`** — it installs dependencies and generates `release/RustNet-Browser-Setup-1.0.0.exe` automatically.
+
+**Manual Terminal / Por terminal:**
 ```bash
 # 1. Clone the repository / Clonar el repositorio
-git clone https://github.com/AaronMalbranNunez/RustNet.git
-cd RustNet
+git clone https://github.com/AaronMalbranNunez/Browser-Rust.git
+cd Browser-Rust
 
-# 2. Install frontend dependencies / Instalar dependencias frontend
-npm install
+# 2. Install dependencies & Electron / Instalar dependencias
+npm install --legacy-peer-deps
+npm install -D --legacy-peer-deps electron electron-builder
 
-# 3. Run in development mode / Ejecutar en modo desarrollo
-npm run tauri dev
+# 3. Launch Desktop Browser / Abrir navegador en modo escritorio
+npm run electron:start
 
-# 4. Build production installers (.exe / .msi) / Compilar instaladores
-npm run tauri build
+# 4. Build Windows Installer (.exe) / Generar instalador de Windows
+npm run electron:build
 ```
 
 ---

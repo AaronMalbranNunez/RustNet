@@ -7,6 +7,10 @@ const https = require('https');
 const { spawn, execFileSync } = require('child_process');
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+app.commandLine.appendSwitch('enable-widevine');
+app.commandLine.appendSwitch('ignore-certificate-errors');
+app.commandLine.appendSwitch('disable-site-isolation-trials');
+app.commandLine.appendSwitch('enable-features', 'VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization');
 try {
   const baseUa = String(app.userAgentFallback || '');
   if (baseUa) {

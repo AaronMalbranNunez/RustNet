@@ -22,6 +22,5 @@ What did you expect to happen?
 If applicable, add screenshots to help explain your problem.
 
 ## Environment / Entorno
-- **OS:** [e.g. Windows 11 64-bit]
-- **RustNet Version:** [e.g. v0.1.0]
-- **WebView2 / Tauri Version:** [if known]
+- **Platform:** [e.g. Windows 11 64-bit (Electron) / Android APK / Web]
+- **RustNet Version:** [e.g. v1.0.0]

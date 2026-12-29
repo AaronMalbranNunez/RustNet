@@ -7,15 +7,15 @@ Thank you for your interest in contributing to **RustNet Browser**! Every bug re
 ## 🛠️ Development Setup / Configuración local
 
 ### Prerequisites
-- [Rust](https://www.rust-lang.org/tools/install) (`stable`)
 - [Node.js LTS](https://nodejs.org/) (`20+`)
-- [Tauri v2 system dependencies](https://v2.tauri.app/start/prerequisites/)
+- *(Optional)* [Rust & Cargo](https://www.rust-lang.org/tools/install) if modifying `vpn-rust/`
+- *(Optional)* Java 21 & Android SDK if building the Android APK locally
 
 ### Steps
 1. **Fork** the repository and clone your fork:
    ```bash
-   git clone https://github.com/<your-username>/RustNet.git
-   cd RustNet
+   git clone https://github.com/<your-username>/Browser-Rust.git
+   cd Browser-Rust
    ```
 2. **Create a branch** for your change:
    ```bash
@@ -23,14 +23,16 @@ Thank you for your interest in contributing to **RustNet Browser**! Every bug re
    ```
 3. **Install dependencies** and run the app locally:
    ```bash
-   npm install
-   npm run tauri dev
+   npm install --legacy-peer-deps
+   npm run dev              # Web UI preview on http://localhost:3000
+   npm run electron:start   # Full Chromium desktop browser (requires electron devDep)
    ```
 4. **Verify checks** before committing:
    ```bash
    npm run lint
    npm run build
-   cd src-tauri && cargo check
+   node --check electron/main.cjs
+   node scripts/prepare-android-assets.mjs
    ```
 
 ---
@@ -38,10 +40,11 @@ Thank you for your interest in contributing to **RustNet Browser**! Every bug re
 ## 📬 Submitting a Pull Request
 
 - Keep PRs focused on a single feature or bug fix.
-- Use clear commit messages (e.g., `feat: add keyboard shortcut for private tab`, `fix: prevent popup overlay crash`).
+- If you edit `electron/adblock-engine.cjs`, `electron/content-shield.cjs`, or `electron/audit-engine.cjs`, re-run `node scripts/prepare-android-assets.mjs` so Android assets stay in sync.
+- Use clear commit messages (e.g., `feat: add turbo downloads toggle`, `fix: block monetag overlay modals`).
 - Explain **what** changed and **why** in your PR description.
 
 ## 🐛 Reporting Bugs or Requesting Features
 
-- Check existing [Issues](https://github.com/AaronMalbranNunez/RustNet/issues) first to avoid duplicates.
+- Check existing [Issues](https://github.com/AaronMalbranNunez/Browser-Rust/issues) first to avoid duplicates.
 - Use the provided **Bug Report** or **Feature Request** template when opening a new issue.
