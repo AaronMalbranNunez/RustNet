@@ -44,10 +44,6 @@ jobs:
             const fs = require("fs");
             if (fs.existsSync("public/pwa-512x512.png")) {
               fs.copyFileSync("public/pwa-512x512.png", "build/icon.png");
-            }
-            if (fs.existsSync("public/favicon.ico")) {
-              fs.copyFileSync("public/favicon.ico", "build/icon.ico");
-            } else if (fs.existsSync("public/pwa-512x512.png")) {
               fs.copyFileSync("public/pwa-512x512.png", "build/icon.ico");
             }
           '
