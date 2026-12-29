@@ -228,13 +228,101 @@ if (isHttpPage && !isTrustedSearchOrChallenge) {
       }
     } catch {}
 
-    const AD_IFRAME_RE = /(doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|exoclick|exosrv|realsrv|magsrv|syndication\\.|tsyndicate|trafficjunky|trafficstars|popads|popcash|propellerads|hilltopads|clickadu|adcash|galaksion|adsterra|highperformanceformat|highrevenuegate|profitable|a-ads\\.com|adskeeper|pubfuture|bidgear)/i;
-    const AD_LINK_RE = /(bet365|1xbet|caliente\\.mx|codere\\.|stake\\.com|melbet\\.|mostbet\\.|bongacams|stripchat|chaturbate|livejasmin|highperformanceformat|profitablecpmrate|profitablegatecpm)/i;
+    const AD_IFRAME_RE = /(doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|exoclick|exosrv|realsrv|magsrv|syndication\\.|tsyndicate|trafficjunky|trafficstars|popads|popcash|propellerads|propu\\.sh|monetag|ntfc\\.php|notix|hilltopads|clickadu|adcash|galaksion|adsterra|highperformanceformat|highrevenuegate|profitable|a-ads\\.com|adskeeper|pubfuture|bidgear)/i;
+    const AD_LINK_RE = /(bet365|1xbet|caliente\\.mx|codere\\.|stake\\.com|melbet\\.|mostbet\\.|bongacams|stripchat|chaturbate|livejasmin|highperformanceformat|profitablecpmrate|profitablegatecpm|monetag|propu\\.sh|popads|adsterra|exoclick|galaksion)/i;
+    const AD_MODAL_TEXT_RE = /(sum[eé]rgete en los juegos|recompensas incre[ií]bles|compite, gana|haga clic en permitir|pulsa permitir|click allow to|tap allow to|press allow to|verify you are human|verify you are not a robot|haz clic en de acuerdo|click agree to continue|su dispositivo est[aá] infectado|ganaste un premio|descarga est[aá] lista|desactiva tu bloqueador)/i;
+    const NEGATIVE_BTN_RE = /^(cancelar|bloquear|no gracias|rechazar|ahora no|deny|block|cancel|decline|later)$/i;
+    const POSITIVE_BTN_RE = /^(de acuerdo|permitir|aceptar|continuar|jugar|reclamar|allow|agree|accept|continue|ok)$/i;
+    const SAFE_MODAL_TEXT_RE = /(cookie|privacidad|privacy|pol[ií]tica|sesi[oó]n|iniciar sesi[oó]n|login|contrase[nñ]a|password|cuenta|account|carrito|pago|comprar|suscri|eliminar|borrar|guardar cambios)/i;
+
+    // Block push notification ad prompts & ad service-worker registrations
+    try {
+      if (typeof window.Notification === 'function') {
+        const origReqPerm = window.Notification.requestPermission;
+        window.Notification.requestPermission = function (cb) {
+          if (window.__rustnetShieldsEnabled) {
+            if (typeof cb === 'function') try { cb('denied'); } catch {}
+            return Promise.resolve('denied');
+          }
+          return origReqPerm ? origReqPerm.apply(window.Notification, arguments) : Promise.resolve('denied');
+        };
+      }
+    } catch {}
+
+    try {
+      if (navigator.serviceWorker && typeof navigator.serviceWorker.register === 'function') {
+        const origSwReg = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+        navigator.serviceWorker.register = function (scriptUrl, options) {
+          const s = String(scriptUrl || '');
+          if (window.__rustnetShieldsEnabled && (AD_POP_RE.test(s) || /(ntfc|push|zone|monetag|notix|propu)/i.test(s))) {
+            return Promise.reject(new DOMException('Blocked by RustNet Shields', 'SecurityError'));
+          }
+          return origSwReg(scriptUrl, options);
+        };
+      }
+    } catch {}
+
+    // Track Shadow DOM roots so Monetag/PropellerAds shadow-encapsulated push modals cannot hide
+    const trackedShadowHosts = new Set();
+    try {
+      const origAttachShadow = Element.prototype.attachShadow;
+      if (typeof origAttachShadow === 'function') {
+        Element.prototype.attachShadow = function (init) {
+          const sr = origAttachShadow.call(this, init);
+          try {
+            if (this && sr) {
+              this.__rnShadow = sr;
+              trackedShadowHosts.add(this);
+            }
+          } catch {}
+          return sr;
+        };
+      }
+    } catch {}
+
+    const isFakeAdModalElement = (el, rootTextSource) => {
+      const rawText = (rootTextSource || el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+      const lower = rawText.toLowerCase();
+      if (!rawText || rawText.length > 500) return false;
+      if (SAFE_MODAL_TEXT_RE.test(lower)) return false;
+      if (AD_MODAL_TEXT_RE.test(lower)) return true;
+
+      const btns = Array.from((rootTextSource ? el : el).querySelectorAll('button, a, [role="button"], span, div')).filter((b) => {
+        const t = (b.innerText || b.textContent || '').replace(/\\s+/g, ' ').trim();
+        return t.length >= 2 && t.length <= 22 && b.children.length === 0;
+      });
+      let hasNeg = false;
+      let hasPos = false;
+      for (const b of btns) {
+        const t = (b.innerText || b.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (NEGATIVE_BTN_RE.test(t)) hasNeg = true;
+        if (POSITIVE_BTN_RE.test(t)) hasPos = true;
+      }
+      return hasNeg && hasPos;
+    };
+
+    const removeDimmedBackdrops = () => {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      for (const el of document.querySelectorAll('body > div, html > div')) {
+        if (el.querySelector('video, input, select, textarea, form, iframe, main, nav, header')) continue;
+        const cs = getComputedStyle(el);
+        if (cs.position !== 'fixed') continue;
+        const z = parseInt(cs.zIndex, 10);
+        if (!Number.isFinite(z) || z < 999) continue;
+        const r = el.getBoundingClientRect();
+        const txt = (el.innerText || '').trim();
+        if (r.width >= vw * 0.85 && r.height >= vh * 0.85 && txt.length === 0) {
+          el.remove();
+        }
+      }
+    };
 
     const cleanAds = () => {
       if (!window.__rustnetShieldsEnabled || !document.body) return;
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
+      let removedModal = false;
 
       // Remove ad-network iframes & betting/cam floating links
       for (const frame of document.querySelectorAll('iframe[src]')) {
@@ -243,15 +331,64 @@ if (isHttpPage && !isTrustedSearchOrChallenge) {
         }
       }
 
-      // Remove invisible full-screen click-hijack overlays (common on JKAnime/AnimeFLV/Cuevana)
-      for (const el of document.querySelectorAll('div, a, ins, section')) {
+      // Check Shadow DOM hosts injected dynamically by Monetag / PropellerAds / Galaksion
+      for (const hostEl of Array.from(trackedShadowHosts)) {
+        if (!hostEl.isConnected) {
+          trackedShadowHosts.delete(hostEl);
+          continue;
+        }
+        const sr = hostEl.__rnShadow;
+        if (!sr) continue;
+        const srText = (sr.textContent || '').replace(/\\s+/g, ' ').trim();
+        const srBtns = Array.from(sr.querySelectorAll('button, a, [role="button"], div, span'));
+        let hasNeg = false;
+        let hasPos = false;
+        for (const b of srBtns) {
+          const t = (b.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (t.length >= 2 && t.length <= 22 && b.children.length === 0) {
+            if (NEGATIVE_BTN_RE.test(t)) hasNeg = true;
+            if (POSITIVE_BTN_RE.test(t)) hasPos = true;
+          }
+        }
+        const lower = srText.toLowerCase();
+        if (!SAFE_MODAL_TEXT_RE.test(lower) && (AD_MODAL_TEXT_RE.test(lower) || (hasNeg && hasPos))) {
+          hostEl.remove();
+          trackedShadowHosts.delete(hostEl);
+          removedModal = true;
+        }
+      }
+
+      // Remove invisible click-hijack overlays & opaque fake system/game/push modal overlays
+      for (const el of document.querySelectorAll('div, aside, section, dialog, a, ins')) {
+        if (el.closest('header, nav, main, form')) continue;
         const cs = getComputedStyle(el);
         if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
         const z = parseInt(cs.zIndex, 10);
         if (!Number.isFinite(z) || z < 50) continue;
         const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (el.querySelector('video, input, select, textarea, form')) continue;
+
+        // 1) Fake prompt modal (e.g. Monetag games/push dialog with Cancelar / De acuerdo)
+        if (z >= 100 && cs.position === 'fixed' && isFakeAdModalElement(el)) {
+          el.remove();
+          removedModal = true;
+          continue;
+        }
+
+        // 2) Small floating corner In-Page Push card with third-party/ad link
+        if (z >= 9999 && cs.position === 'fixed' && r.width <= 460 && r.height <= 240 && !el.querySelector('iframe')) {
+          const a = el.tagName === 'A' ? el : el.querySelector('a[href]');
+          const href = a ? (a.getAttribute('href') || '') : '';
+          if (href && (AD_LINK_RE.test(href) || (/^https?:\\/\\//i.test(href) && !sameBase(href, location.href)))) {
+            el.remove();
+            continue;
+          }
+        }
+
+        // 3) Fullscreen invisible click-hijack layer or betting link overlay
         if (r.width < vw * 0.55 || r.height < vh * 0.55) continue;
-        if (el.querySelector('video, input, select, textarea, form, iframe')) continue;
+        if (el.querySelector('iframe')) continue;
 
         const isTransparent =
           Number(cs.opacity) < 0.08 ||
@@ -267,16 +404,20 @@ if (isHttpPage && !isTrustedSearchOrChallenge) {
           el.remove();
         }
       }
+
+      if (removedModal) {
+        removeDimmedBackdrops();
+      }
     };
 
     const startClean = () => {
       if (window.__rustnetCleanObserver) return;
       const target = document.documentElement || document.body;
       if (!target) return;
-      const obs = new MutationObserver(cleanAds);
+      const obs = new MutationObserver(() => cleanAds());
       obs.observe(target, { childList: true, subtree: true });
       window.__rustnetCleanObserver = obs;
-      window.setInterval(cleanAds, 550);
+      window.setInterval(cleanAds, 350);
       cleanAds();
     };
 

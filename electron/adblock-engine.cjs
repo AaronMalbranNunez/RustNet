@@ -219,6 +219,42 @@ const BUILTIN_AD_DOMAINS = new Set([
   'ouo.today',
   'cuty.io',
   'exe.io',
+  'tzegilo.com',
+  'glimtoro.com',
+  'al5sm.com',
+  'nap5k.com',
+  'whoursie.com',
+  'dolohen.com',
+  'otieu.com',
+  'foudrou.com',
+  'madurird.com',
+  'propu.sh',
+  'pushance.com',
+  'inpagepush.com',
+  'pushmeup.net',
+  'pushnest.com',
+  'thaudray.com',
+  'kulroak.com',
+  'bvtpk.com',
+  'oacko.com',
+  'choupsee.com',
+  'gizokraijaw.net',
+  'uwoap.com',
+  'cdn4ads.com',
+  'dclink.net',
+  'izooto.com',
+  'subscribers.com',
+  'gravitec.net',
+  'pushnami.com',
+  'pushengage.com',
+  'webpushs.com',
+  'notix.io',
+  'notix.co',
+  'libtl.com',
+  '5gvci.com',
+  'quge5.com',
+  'stoampaliy.net',
+  'aflt.pw',
 
   // Trackers, Session Recorders & Analytics Pixels
   'facebook.net',
@@ -362,16 +398,16 @@ async function syncRemoteBlocklist(cacheFilePath) {
   return REMOTE_AD_DOMAINS.size;
 }
 
-// High-confidence ad/tracker/popunder URL paths
+// High-confidence ad/tracker/popunder/in-page-push URL paths
 const AD_PATH_RE =
-  /(\/youtubei\/v1\/player\/ad_break|\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/pop\.php|\/afu\.php|\/aclib\.js|\/invoke\.js|\/atoptions|\/script\/pop|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event|\/banners?\/|\/publicidad\/|\/vast[\w.-]*\.xml|\/vpaid[\w.-]*\.js|\/rtb\/|\/adclick|\/adview)/i;
+  /(\/youtubei\/v1\/player\/ad_break|\/pagead\/|\/api\/stats\/ads|\/api\/stats\/atr|\/get_midroll_info|\/ptracking|\/adserver\/|\/adservice\/|\/adsystem\/|\/prebid[\w.-]*\.js|\/gpt\/pubads|\/show_ads\.js|\/adsbygoogle\.js|\/popunder[\w.-]*\.js|\/pop\.js\?|\/pop\.php|\/afu\.php|\/apu\.php|\/ntfc\.php|\/tag\.min\.js|\/pfe\/current\/|\/400\/\d+|\/401\/\d+|\/500\/\d+|\/aclib\.js|\/invoke\.js|\/atoptions|\/script\/pop|\/in-page[-_]?push|\/inpage|\/vignette[\w.-]*\.js|\/interstitial[\w.-]*\.js|\/push[-_.]?notif|\/i18n\/pixel|\/doubleclick\.net|\/googlesyndication\.com|\/youtubei\/v1\/log_event|\/banners?\/|\/publicidad\/|\/vast[\w.-]*\.xml|\/vpaid[\w.-]*\.js|\/rtb\/|\/adclick|\/adview)/i;
 
-// Suspicious popunder / affiliate redirect query strings used by rotating streaming-site ads
+// Suspicious popunder / affiliate / rotating zone query strings used by streaming-site ads
 const AD_QUERY_RE =
-  /[?&](zoneid|zone_id|popunder|clickid|click_id|subid|sub_id|offer_id|aff_id|campaign_id|creative_id|ad_id|adzone|pubid|bannerid|b_id)=/i;
+  /[?&](zoneid|zone_id|zone|zid|idzone|spot_id|widget_id|popunder|clickid|click_id|subid|sub_id|offer_id|aff_id|campaign_id|creative_id|ad_id|adzone|pubid|bannerid|b_id)=/i;
 
 // Subdomain prefixes that strongly indicate dedicated ad/tracking servers on third-party requests
-const AD_SUBDOMAIN_RE = /^(ads?|adserver|adservice|adsystem|pagead\d*|pop|popunder|trk|tracker|telemetry|analytics|pixel|events?|beacon|syndication|rtb|clicks?|go|out|track|cdn-ads|banners?)\./i;
+const AD_SUBDOMAIN_RE = /^(ads?|adserver|adservice|adsystem|pagead\d*|pop|popunder|push|inpage|rotator|delivery|trk|tracker|telemetry|analytics|pixel|events?|beacon|syndication|rtb|clicks?|go|out|track|cdn-ads|banners?)\./i;
 
 const YOUTUBE_HOST_RE = /(^|\.)(youtube\.com|youtube-nocookie\.com)$/i;
 
@@ -463,7 +499,18 @@ const GLOBAL_AD_CSS = `
   .ads-container,
   .ads-wrapper,
   .ad_banner,
-  #banner_ad {
+  #banner_ad,
+  div[id^="propu"],
+  div[class*="propu"],
+  div[id*="monetag"],
+  div[class*="monetag"],
+  div[id*="in-page-push"],
+  div[class*="in-page-push"],
+  div[id^="vignette"],
+  iframe[src*="ntfc.php"],
+  iframe[src*="monetag"],
+  iframe[src*="propu.sh"],
+  iframe[src*="notix"] {
     display: none !important;
     visibility: hidden !important;
     max-height: 0 !important;

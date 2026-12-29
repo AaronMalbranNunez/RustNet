@@ -44,9 +44,17 @@ export const NewTabView: React.FC = () => {
         </div>
 
         {/* Display Brand Logo */}
-        <h1 className="text-[48px] sm:text-[56px] leading-[1.1] font-bold tracking-[-1.5px] font-display bg-gradient-to-r from-light-primary via-brand-purple to-brand-pink dark:from-electric-blue dark:via-brand-purple dark:to-brand-pink bg-clip-text text-transparent text-center">
-          RustNet
-        </h1>
+        <div className="flex items-center justify-center gap-3.5">
+          <img
+            src="/pwa-192x192.png"
+            alt="RustNet"
+            referrerPolicy="no-referrer"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl shadow-[0_8px_24px_-4px_rgba(96,165,250,0.45)] shrink-0"
+          />
+          <h1 className="text-[48px] sm:text-[56px] leading-[1.1] font-bold tracking-[-1.5px] font-display bg-gradient-to-r from-light-primary via-brand-purple to-brand-pink dark:from-electric-blue dark:via-brand-purple dark:to-brand-pink bg-clip-text text-transparent text-center">
+            RustNet
+          </h1>
+        </div>
         <p className="mt-2 text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant text-center">
           {t('newtabSubtitle')}
         </p>

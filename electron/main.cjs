@@ -1020,6 +1020,20 @@ function wireSessionShields(targetSession, isPrivate) {
   if (isPrivate) {
     // Do not persist cookies or site data for private sessions
     targetSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  } else {
+    targetSession.setPermissionRequestHandler((_wc, permission, cb) => {
+      if (permission === 'notifications' || permission === 'midiSysex' || permission === 'openExternal') {
+        cb(false);
+        return;
+      }
+      cb(true);
+    });
+  }
+  if (typeof targetSession.setPermissionCheckHandler === 'function') {
+    targetSession.setPermissionCheckHandler((_wc, permission) => {
+      if (permission === 'notifications') return false;
+      return true;
+    });
   }
 }
 
@@ -1398,6 +1412,24 @@ function getOrCreateTabView(tabId, isPrivate) {
   return entry;
 }
 
+function resolveWindowIconPath() {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(__dirname, '..', 'build', 'icon.ico'),
+          path.join(__dirname, '..', 'build', 'icon.png'),
+          path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
+        ]
+      : [
+          path.join(__dirname, '..', 'build', 'icon.png'),
+          path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
+        ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return path.join(__dirname, '..', 'public', 'pwa-512x512.png');
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -1407,7 +1439,7 @@ function createWindow() {
     title: 'RustNet Browser',
     backgroundColor: '#0B0E17',
     frame: false,
-    icon: path.join(__dirname, '..', 'public', 'pwa-512x512.png'),
+    icon: resolveWindowIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

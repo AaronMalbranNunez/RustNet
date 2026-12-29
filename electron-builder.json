@@ -3,35 +3,43 @@
   "productName": "RustNet Browser",
   "copyright": "Copyright © 2026 RustNet",
   "compression": "maximum",
+  "icon": "build/icon.ico",
   "directories": {
     "output": "release"
   },
   "files": [
     "dist/**/*",
     "electron/**/*",
+    "build/icon.ico",
+    "build/icon.png",
     "public/pwa-512x512.png",
     "!node_modules/**/*"
   ],
   "win": {
     "target": ["nsis"],
-    "icon": "public/pwa-512x512.png",
-    "signAndEditExecutable": false,
+    "icon": "build/icon.ico",
+    "signAndEditExecutable": true,
+    "forceCodeSigning": false,
+    "sign": null,
     "artifactName": "RustNet-Browser-Setup-${version}.exe"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
-    "createStartMenuShortcut": true
+    "createStartMenuShortcut": true,
+    "installerIcon": "build/icon.ico",
+    "uninstallerIcon": "build/icon.ico",
+    "installerHeaderIcon": "build/icon.ico"
   },
   "mac": {
     "target": ["dmg"],
-    "icon": "public/pwa-512x512.png",
+    "icon": "build/icon.png",
     "category": "public.app-category.productivity"
   },
   "linux": {
     "target": ["AppImage"],
-    "icon": "public/pwa-512x512.png",
+    "icon": "build/icon.png",
     "category": "Network"
   }
 }

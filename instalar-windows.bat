@@ -22,6 +22,7 @@ if errorlevel 1 goto :error
 
 echo.
 echo [3/3] Generando instalador .exe de RustNet Browser...
+set CSC_IDENTITY_AUTO_DISCOVERY=false
 call npm run electron:build
 if errorlevel 1 goto :error
 
