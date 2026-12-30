@@ -8,6 +8,7 @@
     "buildResources": "build",
     "output": "release"
   },
+  "afterPack": "./scripts/afterPack-vmp.cjs",
   "files": [
     "dist/**/*",
     "electron/**/*",

@@ -40,9 +40,9 @@
 
 ## 📖 Overview / Descripción
 
-**EN:** **RustNet Browser** is a fast, privacy-first web browser for **Windows PC** and **Android**, featuring our official cybernetic space-crab mascot. On desktop it runs a real **Chromium (`WebContentsView`) engine via Electron** paired with a **React 19 + TypeScript + Tailwind CSS** UI, delivering network & DOM ad/popup blocking (anti-popunder, push notification blocking, and Shadow DOM ad modal removal), Widevine DRM streaming support, instant YouTube ad skipping, **4x Turbo Downloads** with quick ON/OFF toggle, **selectable video/audio download quality** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Audio MP3/M4A`), Site Audit tools, and an optional **Rust** SOCKS5 proxy module (`vpn-rust/`). On Android it ships as a **Capacitor + native Java WebView** APK with swipe-to-close tabs and unified Shields rules.
+**EN:** **RustNet Browser** is a fast, privacy-first web browser for **Windows PC** and **Android**, featuring our official cybernetic space-crab mascot. On desktop it runs a real **Chromium (`WebContentsView`) engine via Electron** paired with a **React 19 + TypeScript + Tailwind CSS** UI, delivering network & DOM ad/popup blocking (anti-popunder, push notification blocking, and Shadow DOM ad modal removal), instant YouTube ad skipping, **4x Turbo Downloads** with quick ON/OFF toggle, **selectable video/audio download quality** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Audio MP3/M4A`), Site Audit tools, and an optional **Rust** SOCKS5 proxy module (`vpn-rust/`). *(Note: DRM-protected platforms like Netflix, Disney+, and Prime Video require Widevine CDM + VMP signing via castLabs ECS; stock Electron builds provide a quick right-click fallback to open in your default browser.)* On Android it ships as a **Capacitor + native Java WebView** APK with swipe-to-close tabs and unified Shields rules.
 
-**ES:** **RustNet Browser** es un navegador web rápido y enfocado en la privacidad para **Windows PC** y **Android**, con nuestro logo oficial del cangrejo cibernético. En escritorio utiliza un motor real **Chromium (`WebContentsView`) con Electron** y una interfaz en **React 19 + TypeScript + Tailwind CSS**. Incluye bloqueo avanzado de anuncios y popunders (notificaciones push falsas y modales en Shadow DOM), soporte Widevine DRM para streaming, salto instantáneo de publicidad en YouTube, **Descargas Turbo (4x)** con interruptor Activar/Desactivar, **selector de calidad de descarga** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio MP3/M4A`), analizador de sitios y un módulo proxy en **Rust** (`vpn-rust/`). En Android funciona como APK nativo con **Capacitor + Java WebView** y gestos tipo Firefox.
+**ES:** **RustNet Browser** es un navegador web rápido y enfocado en la privacidad para **Windows PC** y **Android**, con nuestro logo oficial del cangrejo cibernético. En escritorio utiliza un motor real **Chromium (`WebContentsView`) con Electron** y una interfaz en **React 19 + TypeScript + Tailwind CSS**. Incluye bloqueo avanzado de anuncios y popunders (notificaciones push falsas y modales en Shadow DOM), salto instantáneo de publicidad en YouTube, **Descargas Turbo (4x)** con interruptor Activar/Desactivar, **selector de calidad de descarga** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio MP3/M4A`), analizador de sitios y un módulo proxy en **Rust** (`vpn-rust/`). *(Nota: las películas con DRM como Netflix, Disney+ y Prime Video requieren Widevine CDM + VMP mediante castLabs ECS; en compilaciones estándar de Electron podés hacer clic derecho → abrir en tu navegador predeterminado).* En Android funciona como APK nativo con **Capacitor + Java WebView** y gestos tipo Firefox.
 
 ---
 
@@ -79,7 +79,7 @@
 | **Video Quality Selector** | Pick `Auto (MP4)`, `1080p`, `720p`, `480p`, `360p`, or `Audio (MP3/M4A)` with automatic fallback | Elegí `Auto (MP4)`, `1080p`, `720p`, `480p`, `360p` o `Solo audio (MP3/M4A)` con respaldo automático | ✅ Ready |
 | **Turbo Downloads (4x) Toggle** | Multi-connection file accelerator with quick ON/OFF switch & instant standard start | Acelerador en 4 conexiones con interruptor Activar/Desactivar e inicio inmediato en modo estándar | ✅ Ready |
 | **Shields Ad & Popup Blocker** | Blocks ad networks, YouTube pre-rolls, popunders, push prompts & Shadow DOM modals | Bloquea redes de anuncios, YouTube, popunders, notificaciones push y modales falsos | ✅ Ready |
-| **Widevine DRM Streaming** | Widevine DRM switches enabled for streaming platforms (Netflix, Prime Video, Disney+, Max) | Soporte Widevine DRM habilitado para plataformas de streaming | ✅ Ready |
+| **DRM Streaming Support** | Shields auto-bypass + `components.whenReady()` ready for castLabs ECS Widevine CDM builds & external browser option | Shields en pausa automática + preparado para castLabs ECS (Widevine CDM) y apertura en navegador externo | ⚠️ Needs ECS |
 | **Web Safety Traffic Light** | Green / Yellow / Red risk indicator in the omnibox, search results & bookmarks | Semáforo Verde / Amarillo / Rojo en barra de direcciones, búsquedas y favoritos | ✅ Ready |
 | **Isolated Private Tabs** | Separate non-persistent Electron/WebView partitions cleared on close | Pestañas privadas aisladas que borran cookies y caché al cerrarse | ✅ Ready |
 | **Official Crab Branding** | Valid multi-size `.ico` (16–256px) and PNG icons across Windows installer, Electron & PWA | Icono oficial multi-resolución `.ico` (16–256px) y PNG en instalador Windows, Electron y PWA | ✅ Ready |
@@ -99,7 +99,8 @@
 
 ## 🗺️ Roadmap
 
-- [x] Desktop Chromium engine (`WebContentsView` + Widevine DRM + `electron-builder` `.exe` installer)
+- [x] Desktop Chromium engine (`WebContentsView` + `electron-builder` `.exe` installer)
+- [ ] Optional castLabs ECS + EVS/VMP signing build for native Widevine DRM (Netflix, Disney+, Prime Video)
 - [x] Multi-resolution cybernetic crab `.ico` & PNG branding across Windows installer, app & PWA
 - [x] Network & DOM **Shields** (YouTube zero-wait skip + anti-popunder + push modal & notification blocker)
 - [x] **Turbo Downloads (4x)** ON/OFF switch with instant standard start & **quality selector** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Audio`)
@@ -142,6 +143,12 @@ npm run electron:start
 # 4. Build Windows Installer (.exe) / Generar instalador de Windows
 npm run electron:build
 ```
+
+### Enable Native DRM Playback (Prime Video, Disney+, Netflix, Max)
+GitHub Actions already builds **RustNet for Windows** with **castLabs Electron for Content Security (ECS)** (`+wvcus`, which ships the Widevine CDM runtime updater). For production **Verified Media Path (VMP)** signing required by Prime Video, Disney+ and Netflix:
+1. Sign up for a free **castLabs EVS** account (`python -m pip install castlabs-evs && python -m castlabs_evs.account signup`).
+2. Add two secrets in your GitHub repo (**Settings → Secrets and variables → Actions**): `EVS_ACCOUNT_NAME` and `EVS_PASSWD`.
+3. Re-run the Windows build workflow — `scripts/afterPack-vmp.cjs` signs the app automatically before creating the `.exe`.
 
 ---
 

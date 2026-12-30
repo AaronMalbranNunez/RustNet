@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, clipboard, dialog, components } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -7,10 +7,19 @@ const https = require('https');
 const { spawn, execFileSync } = require('child_process');
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
-app.commandLine.appendSwitch('enable-widevine');
-app.commandLine.appendSwitch('ignore-certificate-errors');
-app.commandLine.appendSwitch('disable-site-isolation-trials');
 app.commandLine.appendSwitch('enable-features', 'VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization');
+
+const DRM_STREAMING_HOST_RE = /(^|\.)(primevideo\.com|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|hulu\.com|tv\.apple\.com)$/i;
+const hasWidevineComponents = Boolean(components && typeof components.whenReady === 'function');
+const notifiedDrmHosts = new Set();
+
+function isDrmStreamingUrl(rawUrl) {
+  try {
+    return DRM_STREAMING_HOST_RE.test(new URL(String(rawUrl || '')).hostname);
+  } catch {
+    return false;
+  }
+}
 try {
   const baseUa = String(app.userAgentFallback || '');
   if (baseUa) {
@@ -1184,6 +1193,21 @@ function getOrCreateTabView(tabId, isPrivate) {
     entry.readerActive = false;
     if (entry.detectedMedia) entry.detectedMedia.clear();
     emitNavState();
+    if (!hasWidevineComponents && isDrmStreamingUrl(url)) {
+      try {
+        const hostKey = new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+        if (!notifiedDrmHosts.has(hostKey)) {
+          notifiedDrmHosts.add(hostKey);
+          const isEs = currentUiLang === 'es';
+          sendToRenderer('rustnet:context-action', {
+            action: 'toast',
+            message: isEs
+              ? 'Esta plataforma usa DRM Widevine (no incluido en Electron estándar). Clic derecho → "Abrir en tu navegador predeterminado (con DRM)".'
+              : 'This platform requires Widevine DRM (not bundled in stock Electron). Right-click → "Open in default browser (DRM)".',
+          });
+        }
+      } catch {}
+    }
   });
   wc.on('did-navigate-in-page', (_event, url) => {
     if (isYouTubeHost(url || '')) {
@@ -1315,6 +1339,19 @@ function getOrCreateTabView(tabId, isPrivate) {
     const pageUrl = wc.getURL() || entry.url || '';
     const langLabels = { es: 'Español', en: 'English', pt: 'Português', fr: 'Français' };
     const targetLangLabel = langLabels[currentUiLang] || 'Español';
+
+    if (isDrmStreamingUrl(pageUrl) && safeHttpUrl(pageUrl)) {
+      template.push(
+        {
+          label: isEs ? 'Abrir en tu navegador predeterminado (con DRM)' : 'Open in default browser (DRM)',
+          click: () => {
+            const safePage = safeHttpUrl(pageUrl);
+            if (safePage) shell.openExternal(safePage).catch(() => {});
+          },
+        },
+        { type: 'separator' }
+      );
+    }
 
     template.push(
       { label: isEs ? 'Atrás' : 'Back', enabled: canBack, click: () => (wc.navigationHistory ? wc.navigationHistory.goBack() : wc.goBack()) },
@@ -2666,7 +2703,13 @@ ipcMain.handle('rustnet:toggle-reader', async (_event, { tabId, isDark, labels }
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (hasWidevineComponents) {
+    try {
+      await components.whenReady();
+    } catch {}
+  }
+
   const cachePath = path.join(app.getPath('userData'), 'rustnet-blocklist.json');
   loadCachedBlocklist(cachePath);
   syncRemoteBlocklist(cachePath).catch(() => {});

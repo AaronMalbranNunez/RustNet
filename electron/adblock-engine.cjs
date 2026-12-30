@@ -623,6 +623,11 @@ function shouldBlockRequest(details) {
     return false;
   }
 
+  // Never break official DRM streaming video CDNs, players, or license servers
+  if (/(^|\.)(primevideo\.com|media-amazon\.com|aiv-cdn\.net|aiv-delivery\.net|pv-cdn\.net|disneyplus\.com|bamgrid\.com|dssott\.com|disneystreaming\.com|netflix\.com|nflxvideo\.net|nflxext\.com|nflxso\.net|nflximg\.net|max\.com|hbomax\.com|warnermediacdn\.com|starplus\.com|paramountplus\.com|hulu\.com|hulustream\.com|tv\.apple\.com|crunchyroll\.com|vrv\.co|open\.spotify\.com|scdn\.co)$/i.test(host)) {
+    return false;
+  }
+
   // Match built-in list OR live-synced 70k+ hosts blocklist
   if (matchDomainSet(host)) {
     return true;

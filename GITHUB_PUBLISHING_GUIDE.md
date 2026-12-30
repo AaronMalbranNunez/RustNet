@@ -25,7 +25,7 @@ browser privacy-browser electron chromium react typescript tailwindcss adblocker
 - **Windows PC Installer (`.exe`)**: Empaquetado automáticamente mediante GitHub Actions con el instalador NSIS y el icono oficial multi-resolución (`.ico`) incrustado.
 - **Descargas Turbo & Selector de Calidad**: Interruptor 4x ON/OFF y selector de calidad para videos de YouTube (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
 - **Android APK (`.apk`)**: Compilado mediante Capacitor con gestos de deslizamiento estilo Firefox y escudos unificados.
-- **Streaming Ready**: Soporte para DRM Widevine en escritorio para reproducir contenido en plataformas de streaming.
+- **Streaming / DRM**: Las plataformas de streaming oficiales están excluidas de interferencia de Shields y preparadas para `components.whenReady()` (castLabs ECS + VMP). En Electron estándar se ofrece abrir en el navegador predeterminado mediante clic derecho.
 
 ---
 

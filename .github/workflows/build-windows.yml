@@ -18,11 +18,53 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Python (for optional VMP signing)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Install Electron & electron-builder
-        run: npm install --no-save --legacy-peer-deps electron electron-builder
+      - name: Install electron-builder & castLabs ECS (Widevine DRM)
+        id: ecs
+        shell: pwsh
+        run: |
+          npm install --no-save --legacy-peer-deps electron-builder
+          $useEcs = $false
+          try {
+            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/castlabs/electron-releases/releases?per_page=30" -Headers @{ "User-Agent" = "RustNet-CI" }
+            $tag = ($releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+\+wvcus$' } | Select-Object -First 1).tag_name
+            if ($tag) {
+              Write-Host "Installing castLabs ECS: $tag"
+              npm install --no-save --legacy-peer-deps "github:castlabs/electron-releases#$tag"
+              if (Test-Path "node_modules/electron/dist/electron.exe") {
+                $useEcs = $true
+                Write-Host "castLabs ECS installed successfully ($tag)"
+                "ecs_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              }
+            }
+          } catch {
+            Write-Warning "Could not fetch castLabs ECS, falling back to standard Electron: $_"
+          }
+          if (-not $useEcs) {
+            Write-Host "Installing standard Electron fallback..."
+            npm install --no-save --legacy-peer-deps electron
+          }
+          "use_ecs=$useEcs" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Install castlabs-evs (when VMP secrets are configured)
+        if: ${{ steps.ecs.outputs.use_ecs == 'true' }}
+        shell: pwsh
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          if ($env:EVS_ACCOUNT_NAME -and $env:EVS_PASSWD) {
+            python -m pip install --quiet --upgrade castlabs-evs
+          } else {
+            Write-Host "EVS_ACCOUNT_NAME / EVS_PASSWD secrets not set; skipping castlabs-evs install."
+          }
 
       - name: Build web UI (relative paths for Electron)
         run: npx vite build --base=./
@@ -31,9 +73,18 @@ jobs:
         run: node scripts/generate-icons.mjs
 
       - name: Package Windows Setup (.exe)
+        shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win nsis --x64 --publish never
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+          EVS_NO_ASK: '1'
+        run: |
+          if ("${{ steps.ecs.outputs.use_ecs }}" -eq "true" -and (Test-Path "node_modules/electron/dist/electron.exe")) {
+            npx electron-builder --win nsis --x64 --publish never "-c.electronDist=node_modules/electron/dist"
+          } else {
+            npx electron-builder --win nsis --x64 --publish never
+          }
 
       - name: Upload Windows Installer
         uses: actions/upload-artifact@v4

@@ -36,9 +36,10 @@ const proto = (typeof location !== 'undefined' && location.protocol) ? location.
 const isHttpPage = proto === 'http:' || proto === 'https:';
 const isYouTube = host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com');
 const isTrustedSearchOrChallenge = /(^|\.)(google\.[a-z.]+|gstatic\.com|recaptcha\.net|googlevideo\.com|accounts\.google\.com|bing\.com|duckduckgo\.com|search\.brave\.com|ecosia\.org|startpage\.com|challenges\.cloudflare\.com|hcaptcha\.com)$/i.test(host);
+const isDrmStreamingSite = /(^|\.)(primevideo\.com|amazon\.[a-z.]+|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|tv\.apple\.com|hulu\.com|crunchyroll\.com|open\.spotify\.com)$/i.test(host);
 
-// Capture runtime errors and live fetch/XHR network telemetry from document_start (skip on Google/search/captcha to keep BotGuard clean)
-if (isHttpPage && !isTrustedSearchOrChallenge) {
+// Capture runtime errors and live fetch/XHR network telemetry from document_start (skip on Google/search/captcha & DRM streaming players)
+if (isHttpPage && !isTrustedSearchOrChallenge && !isDrmStreamingSite) {
   const auditCollectorScript = `(() => {
     if (window.__rustnetAuditHooked) return;
     window.__rustnetAuditHooked = true;
