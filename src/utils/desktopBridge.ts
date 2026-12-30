@@ -21,6 +21,21 @@ export interface DesktopDownloadUpdate {
   savePath?: string;
 }
 
+export type VideoDownloadQuality = 'best' | '1080' | '720' | '480' | '360' | 'audio';
+
+export const VIDEO_DOWNLOAD_QUALITIES: ReadonlyArray<{
+  value: VideoDownloadQuality;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'best', label: 'Mejor calidad (MP4)', shortLabel: 'Auto' },
+  { value: '1080', label: '1080p Full HD (MP4)', shortLabel: '1080p' },
+  { value: '720', label: '720p HD (MP4)', shortLabel: '720p' },
+  { value: '480', label: '480p SD (MP4)', shortLabel: '480p' },
+  { value: '360', label: '360p Ligero (MP4)', shortLabel: '360p' },
+  { value: 'audio', label: 'Solo audio (MP3/M4A)', shortLabel: 'Audio' },
+];
+
 export interface RustNetDesktopBridge {
   isDesktop: true;
   isAndroid?: boolean;
@@ -67,7 +82,8 @@ export interface RustNetDesktopBridge {
   ) => Promise<{ ok: boolean; error?: string }>;
   downloadWithYtDlp?: (
     url: string,
-    title?: string
+    title?: string,
+    quality?: VideoDownloadQuality
   ) => Promise<{
     ok: boolean;
     id?: string;

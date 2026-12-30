@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="public/assets/aistudio/Gemini_Generated_Image_77ce0cf8cfabf227_89d23581.jpeg" alt="RustNet Cybernetic Logo" width="128" height="128" style="border-radius: 50%;" />
+  <img src="public/pwa-512x512.png" alt="RustNet Browser Logo" width="120" height="120" />
   <h1>RustNet Browser</h1>
   <p>
     <strong>A fast, privacy-first web browser built with Electron (Chromium), React, Android WebView & Rust</strong>
     <br />
-    <sub>Navegador web enfocado en privacidad con el icónico guardián cibernético, motor Electron Chromium, React y Android</sub>
+    <sub>Navegador web enfocado en privacidad para Windows PC y Android, con bloqueador Shields, Descargas Turbo (4x) y selector de calidad</sub>
   </p>
   <p>
     <a href="LICENSE">
@@ -19,11 +19,11 @@
     <a href="https://www.rust-lang.org/">
       <img src="https://img.shields.io/badge/Rust-VPN%20Proxy-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Proxy Module" />
     </a>
-    <a href="https://github.com/AaronMalbranNunez/Browser-Rust/actions/workflows/build-windows.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/AaronMalbranNunez/Browser-Rust/build-windows.yml?style=for-the-badge&logo=githubactions&label=Windows%20Build" alt="Windows Build" />
+    <a href="https://github.com/AaronMalbranNunez/RustNet/actions/workflows/build-windows.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/AaronMalbranNunez/RustNet/build-windows.yml?style=for-the-badge&logo=githubactions&label=Windows%20Build" alt="Windows Build" />
     </a>
-    <a href="https://github.com/AaronMalbranNunez/Browser-Rust/releases">
-      <img src="https://img.shields.io/github/v/release/AaronMalbranNunez/Browser-Rust?style=for-the-badge&color=A855F7&label=Release" alt="Latest Release" />
+    <a href="https://github.com/AaronMalbranNunez/RustNet/releases">
+      <img src="https://img.shields.io/github/v/release/AaronMalbranNunez/RustNet?style=for-the-badge&color=A855F7&label=Release" alt="Latest Release" />
     </a>
   </p>
   <p>
@@ -40,25 +40,49 @@
 
 ## 📖 Overview / Descripción
 
-**EN:** **RustNet Browser** is a blazing-fast, privacy-first web browser designed for **Windows PC** and **Android**, featuring our cybernetic space-crab mascot guard. On desktop it runs a robust **Chromium (`WebContentsView`) engine via Electron** paired with a **React 19 + TypeScript + Tailwind CSS** UI. It features deep network & DOM ad/popup blocking (anti-popunder, push notification blocking, and Shadow DOM ad modal removal), Widevine DRM streaming support (Netflix, Disney+, Prime Video), instant YouTube ad skipping, **4x Turbo Downloads** with quick ON/OFF toggles, MP4 video saving, Site Audit tools, and an optional **Rust** SOCKS5 proxy module (`vpn-rust/`). On Android it ships as a **Capacitor + native Java WebView** APK with swipe-to-close tabs and unified Shields rules.
+**EN:** **RustNet Browser** is a fast, privacy-first web browser for **Windows PC** and **Android**, featuring our official cybernetic space-crab mascot. On desktop it runs a real **Chromium (`WebContentsView`) engine via Electron** paired with a **React 19 + TypeScript + Tailwind CSS** UI, delivering network & DOM ad/popup blocking (anti-popunder, push notification blocking, and Shadow DOM ad modal removal), Widevine DRM streaming support, instant YouTube ad skipping, **4x Turbo Downloads** with quick ON/OFF toggle, **selectable video/audio download quality** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Audio MP3/M4A`), Site Audit tools, and an optional **Rust** SOCKS5 proxy module (`vpn-rust/`). On Android it ships as a **Capacitor + native Java WebView** APK with swipe-to-close tabs and unified Shields rules.
 
-**ES:** **RustNet Browser** es un navegador web ultrarrápido enfocado en la privacidad para **Windows PC** y **Android**, presidido por nuestro guardián cibernético. En escritorio utiliza un motor real **Chromium (`WebContentsView`) con Electron** y una interfaz en **React 19 + TypeScript + Tailwind CSS**. Ofrece bloqueo avanzado de anuncios y popunders (bloqueo de notificaciones push engañosas y modales en Shadow DOM), soporte Widevine DRM para streaming (Netflix, Prime Video, Disney+), salto instantáneo de publicidad en YouTube, **Descargas Turbo (4x)** con interruptor Activar/Desactivar, descarga de videos `.mp4`, analizador de sitios y un módulo proxy en **Rust** (`vpn-rust/`). En Android funciona como APK nativo con **Capacitor + Java WebView** y gestos tipo Firefox.
+**ES:** **RustNet Browser** es un navegador web rápido y enfocado en la privacidad para **Windows PC** y **Android**, con nuestro logo oficial del cangrejo cibernético. En escritorio utiliza un motor real **Chromium (`WebContentsView`) con Electron** y una interfaz en **React 19 + TypeScript + Tailwind CSS**. Incluye bloqueo avanzado de anuncios y popunders (notificaciones push falsas y modales en Shadow DOM), soporte Widevine DRM para streaming, salto instantáneo de publicidad en YouTube, **Descargas Turbo (4x)** con interruptor Activar/Desactivar, **selector de calidad de descarga** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio MP3/M4A`), analizador de sitios y un módulo proxy en **Rust** (`vpn-rust/`). En Android funciona como APK nativo con **Capacitor + Java WebView** y gestos tipo Firefox.
 
 ---
 
+## 📸 Screenshots / Capturas de Pantalla
 
+<table>
+  <tr>
+    <td align="center" width="55%">
+      <img src="docs/screenshots/media-downloader.png" alt="RustNet Media Detector & YouTube Downloader" />
+      <br />
+      <sub><strong>Detector Multimedia &amp; YouTube</strong> · Enlaces directos, MP4 y descarga con selector de calidad</sub>
+    </td>
+    <td align="center" width="45%">
+      <img src="docs/screenshots/downloads-turbo.png" alt="RustNet Turbo Downloads Popover" />
+      <br />
+      <sub><strong>Panel de Descargas Turbo (4x)</strong> · Interruptor Activado/Desactivado y progreso en tiempo real</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/site-audit-mp4.jpg" alt="Site Audit & Multimedia Downloader Overview" width="760" />
+      <br />
+      <sub><strong>Auditoría del Sitio &amp; Descargas Turbo</strong> · Resumen de red, multimedia y descarga directa MP4</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## ✨ Features / Características
 
 | Feature / Característica | Description (EN) | Descripción (ES) | Status |
 | :--- | :--- | :--- | :---: |
-| **Cybernetic Space-Crab Logo** | Official cybernetic space-crab branding across app icons, PWA manifests & new tab screen | Identidad visual oficial del cangrejo cibernético en iconos, PWA y pestaña nueva | ✅ Ready |
-| **Shields Ad & Popup Blocker** | Blocks ad networks, YouTube pre-rolls, popunders, push notification prompts & Shadow DOM modals | Bloquea redes de anuncios, YouTube, popunders, notificaciones push y modales falsos | ✅ Ready |
-| **Widevine DRM Streaming** | Full Widevine DRM integration for seamless Netflix, Disney+, Prime Video & Max playback | Soporte completo Widevine DRM para reproducción en Netflix, Prime Video y Disney+ | ✅ Ready |
-| **Turbo Downloads (4x) Toggle** | Instant multi-connection file accelerator with quick ON/OFF switch & MP4 YouTube saving | Acelerador instantáneo de archivos con interruptor Activar/Desactivar y `.mp4` | ✅ Ready |
+| **Video Quality Selector** | Pick `Auto (MP4)`, `1080p`, `720p`, `480p`, `360p`, or `Audio (MP3/M4A)` with automatic fallback | Elegí `Auto (MP4)`, `1080p`, `720p`, `480p`, `360p` o `Solo audio (MP3/M4A)` con respaldo automático | ✅ Ready |
+| **Turbo Downloads (4x) Toggle** | Multi-connection file accelerator with quick ON/OFF switch & instant standard start | Acelerador en 4 conexiones con interruptor Activar/Desactivar e inicio inmediato en modo estándar | ✅ Ready |
+| **Shields Ad & Popup Blocker** | Blocks ad networks, YouTube pre-rolls, popunders, push prompts & Shadow DOM modals | Bloquea redes de anuncios, YouTube, popunders, notificaciones push y modales falsos | ✅ Ready |
+| **Widevine DRM Streaming** | Widevine DRM switches enabled for streaming platforms (Netflix, Prime Video, Disney+, Max) | Soporte Widevine DRM habilitado para plataformas de streaming | ✅ Ready |
 | **Web Safety Traffic Light** | Green / Yellow / Red risk indicator in the omnibox, search results & bookmarks | Semáforo Verde / Amarillo / Rojo en barra de direcciones, búsquedas y favoritos | ✅ Ready |
 | **Isolated Private Tabs** | Separate non-persistent Electron/WebView partitions cleared on close | Pestañas privadas aisladas que borran cookies y caché al cerrarse | ✅ Ready |
-| **Favorites ★ & Clean Omnibox** | One-click bookmark star, auto-focused blank omnibox on `+` & quick bangs (`!yt`, `!gh`, `!w`) | Estrella de favoritos, barra limpia autoenfocada al abrir `+` y comandos rápidos (`!yt`) | ✅ Ready |
+| **Official Crab Branding** | Valid multi-size `.ico` (16–256px) and PNG icons across Windows installer, Electron & PWA | Icono oficial multi-resolución `.ico` (16–256px) y PNG en instalador Windows, Electron y PWA | ✅ Ready |
 | **Android Swipe Tabs** | Native WebView browser APK with Firefox-style swipe left/right tab dismissal | Versión Android APK con WebView nativo y gestos de deslizar para cerrar pestañas | ✅ Ready |
 
 ---
@@ -67,7 +91,8 @@
 
 - **`electron/`** — Desktop Chromium host (`main.cjs`, `preload.cjs`, `adblock-engine.cjs`, `content-shield.cjs`, `audit-engine.cjs`)
 - **`src/`** — Shared React 19 + TypeScript + Tailwind CSS browser chrome, tabs, Downloads, Settings & Site Audit UI
-- **`android-native/`** — Native Android `WebView` + adblock asset sync (`scripts/prepare-android-assets.mjs`) packaged with Capacitor
+- **`scripts/`** — Cross-platform asset scripts (`generate-icons.mjs`, `prepare-android-assets.mjs`)
+- **`android-native/`** — Native Android `WebView` + adblock asset sync packaged with Capacitor
 - **`vpn-rust/`** — Rust Cargo crate for local privacy proxy/tunnel testing
 
 ---
@@ -75,9 +100,9 @@
 ## 🗺️ Roadmap
 
 - [x] Desktop Chromium engine (`WebContentsView` + Widevine DRM + `electron-builder` `.exe` installer)
-- [x] Cybernetic space-crab logo branding across Windows, Android and Web UI
+- [x] Multi-resolution cybernetic crab `.ico` & PNG branding across Windows installer, app & PWA
 - [x] Network & DOM **Shields** (YouTube zero-wait skip + anti-popunder + push modal & notification blocker)
-- [x] **Turbo Downloads (4x)** ON/OFF switch with instant non-blocking start & single-file `.mp4` YouTube downloads
+- [x] **Turbo Downloads (4x)** ON/OFF switch with instant standard start & **quality selector** (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Audio`)
 - [x] Android APK pipeline with Firefox-style swipe tab gestures
 - [x] Automated GitHub Actions builds for Windows (`.exe`) and Android (`.apk`)
 - [ ] Tighter automatic startup integration with `vpn-rust` proxy daemon
@@ -88,7 +113,7 @@
 ## 🚀 Installation / Instalación
 
 ### Option 1: Download Prebuilt Installer (Windows `.exe` / Android `.apk`)
-1. Go to **[Releases](https://github.com/AaronMalbranNunez/Browser-Rust/releases)** (or **[Actions](https://github.com/AaronMalbranNunez/Browser-Rust/actions)** artifacts).
+1. Go to **[Releases](https://github.com/AaronMalbranNunez/RustNet/releases)** (or **[Actions](https://github.com/AaronMalbranNunez/RustNet/actions)** artifacts).
 2. Download **`RustNet-Browser-Setup-1.0.0.exe`** for Windows PC or **`RustNet-Browser-Android.apk`** for Android.
 3. Run the installer and launch **RustNet Browser**.
 
@@ -99,13 +124,13 @@
 - *(Optional)* [Rust & Cargo](https://www.rust-lang.org/tools/install) if building `vpn-rust/`
 
 **1-Click Windows Script / Script automático en Windows:**
-Double-click **`instalar-windows.bat`** — it installs dependencies and generates `release/RustNet-Browser-Setup-1.0.0.exe` automatically.
+Double-click **`instalar-windows.bat`** — it installs dependencies, regenerates the official `.ico` icon, and generates `release/RustNet-Browser-Setup-1.0.0.exe` automatically.
 
 **Manual Terminal / Por terminal:**
 ```bash
 # 1. Clone the repository / Clonar el repositorio
-git clone https://github.com/AaronMalbranNunez/Browser-Rust.git
-cd Browser-Rust
+git clone https://github.com/AaronMalbranNunez/RustNet.git
+cd RustNet
 
 # 2. Install dependencies & Electron / Instalar dependencias
 npm install --legacy-peer-deps

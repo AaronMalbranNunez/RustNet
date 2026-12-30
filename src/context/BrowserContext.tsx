@@ -10,7 +10,7 @@ import {
   READER_ARTICLES,
 } from '../data/seedData';
 import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '../utils/webSearch';
-import { getDesktopBridge, isDesktopBrowser } from '../utils/desktopBridge';
+import { getDesktopBridge, isDesktopBrowser, type VideoDownloadQuality } from '../utils/desktopBridge';
 import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
 import { evaluateSiteSafety, type SiteSafetyResult } from '../utils/siteSafety';
 import type { AuditViewportPreset, SiteAuditReport } from '../types/audit';
@@ -104,7 +104,9 @@ interface BrowserContextValue {
   retryDownload: (dl: DownloadItem) => void;
   turboDownloadsEnabled: boolean;
   toggleTurboDownloads: () => void;
-  startTurboDownload: (url: string, filename?: string) => Promise<{ ok: boolean; error?: string }>;
+  downloadQuality: VideoDownloadQuality;
+  setDownloadQuality: (quality: VideoDownloadQuality) => void;
+  startTurboDownload: (url: string, filename?: string, quality?: VideoDownloadQuality) => Promise<{ ok: boolean; error?: string }>;
   openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
   removeHistoryItem: (id: string) => void;
@@ -302,6 +304,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const saved = localStorage.getItem('rustnet_turbo_downloads');
     return saved === null ? true : saved === 'true';
   });
+  const [downloadQuality, setDownloadQualityState] = useState<VideoDownloadQuality>(() => {
+    const saved = localStorage.getItem('rustnet_download_quality');
+    if (saved === 'best' || saved === '1080' || saved === '720' || saved === '480' || saved === '360' || saved === 'audio') {
+      return saved;
+    }
+    return 'best';
+  });
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
   const [extensions, setExtensions] = useState<ExtensionItem[]>(() => {
     const saved = readJson<ExtensionItem[]>('rustnet_extensions', INITIAL_EXTENSIONS);
@@ -364,6 +373,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.setItem('rustnet_turbo_downloads', String(turboDownloadsEnabled));
     getDesktopBridge()?.setTurboDownloads?.(turboDownloadsEnabled);
   }, [turboDownloadsEnabled]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_download_quality', downloadQuality);
+  }, [downloadQuality]);
   useEffect(() => {
     localStorage.setItem('rustnet_sync', JSON.stringify(sync));
   }, [sync]);
@@ -1238,7 +1250,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const startTurboDownload = useCallback(
-    async (rawUrl: string, filename?: string): Promise<{ ok: boolean; error?: string }> => {
+    async (rawUrl: string, filename?: string, quality?: VideoDownloadQuality): Promise<{ ok: boolean; error?: string }> => {
       const trimmed = String(rawUrl || '').trim();
       if (!trimmed) return { ok: false, error: 'Pegá un enlace primero' };
       let safe = trimmed;
@@ -1250,10 +1262,17 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       const bridge = getDesktopBridge();
+      const chosenQuality = quality || downloadQuality;
       const isYt = /(^|\.)(youtube\.com|youtu\.be)$/i.test(new URL(safe).hostname);
       if (isYt && bridge?.downloadWithYtDlp) {
-        const res = await bridge.downloadWithYtDlp(safe, filename);
-        if (res?.ok) showToast(`Descargando video de YouTube…`);
+        const res = await bridge.downloadWithYtDlp(safe, filename, chosenQuality);
+        const label =
+          chosenQuality === 'audio'
+            ? 'audio'
+            : chosenQuality === 'best'
+            ? 'mejor calidad'
+            : `${chosenQuality}p`;
+        if (res?.ok) showToast(`Descargando video de YouTube (${label})…`);
         else if (res?.error) showToast(res.error);
         return { ok: Boolean(res?.ok), error: res?.error };
       }
@@ -1292,8 +1311,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return { ok: false, error: 'No se pudo iniciar la descarga' };
       }
     },
-    [activeTabId, showToast, turboDownloadsEnabled]
+    [activeTabId, downloadQuality, showToast, turboDownloadsEnabled]
   );
+
+  const setDownloadQuality = useCallback((quality: VideoDownloadQuality) => {
+    setDownloadQualityState(quality);
+  }, []);
 
   const toggleTurboDownloads = useCallback(() => {
     setTurboDownloadsEnabled((prev) => {
@@ -1590,6 +1613,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         retryDownload,
         turboDownloadsEnabled,
         toggleTurboDownloads,
+        downloadQuality,
+        setDownloadQuality,
         startTurboDownload,
         openDownloadsFolder,
         historyItems,

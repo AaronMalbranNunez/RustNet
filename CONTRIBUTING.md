@@ -14,8 +14,8 @@ Thank you for your interest in contributing to **RustNet Browser**! Every bug re
 ### Steps
 1. **Fork** the repository and clone your fork:
    ```bash
-   git clone https://github.com/<your-username>/Browser-Rust.git
-   cd Browser-Rust
+   git clone https://github.com/<your-username>/RustNet.git
+   cd RustNet
    ```
 2. **Create a branch** for your change:
    ```bash
@@ -46,5 +46,5 @@ Thank you for your interest in contributing to **RustNet Browser**! Every bug re
 
 ## 🐛 Reporting Bugs or Requesting Features
 
-- Check existing [Issues](https://github.com/AaronMalbranNunez/Browser-Rust/issues) first to avoid duplicates.
+- Check existing [Issues](https://github.com/AaronMalbranNunez/RustNet/issues) first to avoid duplicates.
 - Use the provided **Bug Report** or **Feature Request** template when opening a new issue.

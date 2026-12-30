@@ -8,7 +8,7 @@
 
 ### 📌 1. Repository "About" (Descripción corta para la página principal)
 > **Description:** 🔒 Privacy-first web browser for Windows PC & Android with built-in Shields adblocker, Widevine DRM streaming, 4x Turbo Downloads, and React/Electron architecture.
-> **Website:** `https://github.com/AaronMalbranNunez/Browser-Rust`
+> **Website:** `https://github.com/AaronMalbranNunez/RustNet`
 
 ---
 
@@ -22,9 +22,10 @@ browser privacy-browser electron chromium react typescript tailwindcss adblocker
 ---
 
 ### 📋 3. Release & Social Share Cards Overview
-- **Windows PC Installer (`.exe`)**: Empaquetado automáticamente mediante GitHub Actions con el instalador NSIS y el logo oficial del navegador incrustado.
+- **Windows PC Installer (`.exe`)**: Empaquetado automáticamente mediante GitHub Actions con el instalador NSIS y el icono oficial multi-resolución (`.ico`) incrustado.
+- **Descargas Turbo & Selector de Calidad**: Interruptor 4x ON/OFF y selector de calidad para videos de YouTube (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
 - **Android APK (`.apk`)**: Compilado mediante Capacitor con gestos de deslizamiento estilo Firefox y escudos unificados.
-- **Streaming Ready**: Soporte completo para DRM Widevine en escritorio para ver Netflix, YouTube, Prime Video, Disney+ y Max sin restricciones.
+- **Streaming Ready**: Soporte para DRM Widevine en escritorio para reproducir contenido en plataformas de streaming.
 
 ---
 
@@ -32,8 +33,8 @@ browser privacy-browser electron chromium react typescript tailwindcss adblocker
 Para clonar y probar el proyecto localmente:
 
 ```bash
-git clone https://github.com/AaronMalbranNunez/Browser-Rust.git
-cd Browser-Rust
+git clone https://github.com/AaronMalbranNunez/RustNet.git
+cd RustNet
 npm install --legacy-peer-deps
 npm run dev
 ```

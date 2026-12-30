@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { useBrowser } from '../context/BrowserContext';
+import { VIDEO_DOWNLOAD_QUALITIES, type VideoDownloadQuality } from '../utils/desktopBridge';
 
 export const DownloadsHistoryView: React.FC = () => {
   const {
@@ -13,6 +14,8 @@ export const DownloadsHistoryView: React.FC = () => {
     retryDownload,
     turboDownloadsEnabled,
     toggleTurboDownloads,
+    downloadQuality,
+    setDownloadQuality,
     startTurboDownload,
     openDownloadsFolder,
     historyItems,
@@ -32,7 +35,7 @@ export const DownloadsHistoryView: React.FC = () => {
     e.preventDefault();
     if (!turboUrl.trim() || turboBusy) return;
     setTurboBusy(true);
-    startTurboDownload(turboUrl)
+    startTurboDownload(turboUrl, undefined, downloadQuality)
       .then((res) => {
         if (res.ok) setTurboUrl('');
         else if (res.error) showToast(res.error);
@@ -186,6 +189,19 @@ export const DownloadsHistoryView: React.FC = () => {
                 className="w-full bg-transparent text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 focus:outline-none min-w-0"
               />
             </div>
+            <select
+              value={downloadQuality}
+              onChange={(e) => setDownloadQuality(e.target.value as VideoDownloadQuality)}
+              aria-label="Calidad de descarga de video"
+              title="Calidad de descarga (YouTube)"
+              className="h-10 px-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12.5px] font-medium text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue shrink-0 cursor-pointer"
+            >
+              {VIDEO_DOWNLOAD_QUALITIES.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
             <button
               type="submit"
               disabled={!turboUrl.trim() || turboBusy}

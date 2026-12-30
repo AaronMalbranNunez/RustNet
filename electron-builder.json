@@ -5,6 +5,7 @@
   "compression": "maximum",
   "icon": "build/icon.ico",
   "directories": {
+    "buildResources": "build",
     "output": "release"
   },
   "files": [

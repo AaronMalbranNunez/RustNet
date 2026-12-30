@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useBrowser } from '../context/BrowserContext';
+import { VIDEO_DOWNLOAD_QUALITIES, type VideoDownloadQuality } from '../utils/desktopBridge';
 
 export const DownloadsPopover: React.FC = () => {
   const {
@@ -15,6 +16,8 @@ export const DownloadsPopover: React.FC = () => {
     openSettingsTab,
     turboDownloadsEnabled,
     toggleTurboDownloads,
+    downloadQuality,
+    setDownloadQuality,
     t,
   } = useBrowser();
 
@@ -121,6 +124,30 @@ export const DownloadsPopover: React.FC = () => {
           />
           <span>{turboDownloadsEnabled ? 'Activado' : 'Desactivado'}</span>
         </button>
+      </div>
+
+      {/* Default video download quality selector */}
+      <div className="px-4 py-2 border-b border-light-outline-variant/35 dark:border-dark-outline-variant/55 bg-light-surface-container-low/40 dark:bg-dark-surface-container-low/35 flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" aria-hidden="true">
+            high_quality
+          </span>
+          <span className="text-[11.5px] font-medium text-light-on-surface dark:text-dark-on-surface truncate">
+            Calidad de video
+          </span>
+        </div>
+        <select
+          value={downloadQuality}
+          onChange={(e) => setDownloadQuality(e.target.value as VideoDownloadQuality)}
+          aria-label="Calidad de descarga de video"
+          className="h-7 px-2 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/70 dark:border-dark-outline-variant text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue cursor-pointer shrink-0"
+        >
+          {VIDEO_DOWNLOAD_QUALITIES.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.shortLabel}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="divide-y divide-light-outline-variant/30 dark:divide-dark-outline-variant/50 max-h-[300px] overflow-y-auto">

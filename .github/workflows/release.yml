@@ -37,18 +37,7 @@ jobs:
         run: npx vite build --base=./
 
       - name: Generate App Icon (.ico & .png)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path build | Out-Null
-          python -m pip install --quiet pillow
-          python -c "
-          from PIL import Image
-          import os
-          if os.path.exists('public/pwa-512x512.png'):
-              img = Image.open('public/pwa-512x512.png').convert('RGBA')
-              img.save('build/icon.png')
-              img.save('build/icon.ico', format='ICO', sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
-          "
+        run: node scripts/generate-icons.mjs
 
       - name: Package Windows Installer (.exe)
         env:
@@ -196,8 +185,9 @@ jobs:
           name: RustNet Browser ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           body: |
             ## RustNet Browser (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }})
-            - **Windows PC (`.exe`)**: Built with Electron (Chromium) + embedded app icon.
-            - **Android (`.apk`)**: Built with Capacitor + native WebView Shields & swipe tab gestures.
+            - **Windows PC (`.exe`)**: Motor Electron (Chromium) con icono oficial multi-resolución del cangrejo cibernético incrustado.
+            - **Descargas Turbo (4x) & Calidades**: Interruptor Activar/Desactivar y selector de calidad para videos (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
+            - **Android (`.apk`)**: Compilado con Capacitor + WebView Shields nativo y gestos de pestañas.
           files: artifacts/*
           draft: false
           prerelease: false

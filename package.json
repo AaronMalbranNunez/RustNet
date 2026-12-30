@@ -5,13 +5,13 @@
   "description": "RustNet Browser — Privacy-focused desktop & Android web browser with Shields adblocker, Turbo downloader, and Site Audit",
   "author": "AaronMalbranNunez",
   "license": "MIT",
-  "homepage": "https://github.com/AaronMalbranNunez/Browser-Rust#readme",
+  "homepage": "https://github.com/AaronMalbranNunez/RustNet#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AaronMalbranNunez/Browser-Rust.git"
+    "url": "https://github.com/AaronMalbranNunez/RustNet.git"
   },
   "bugs": {
-    "url": "https://github.com/AaronMalbranNunez/Browser-Rust/issues"
+    "url": "https://github.com/AaronMalbranNunez/RustNet/issues"
   },
   "keywords": [
     "browser",
@@ -32,7 +32,7 @@
     "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit",
     "electron:start": "vite build --base=./ && electron .",
-    "electron:build": "vite build --base=./ && electron-builder"
+    "electron:build": "node scripts/generate-icons.mjs && vite build --base=./ && electron-builder"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

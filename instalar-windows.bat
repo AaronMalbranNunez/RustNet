@@ -21,7 +21,9 @@ call npm install -D --legacy-peer-deps electron electron-builder
 if errorlevel 1 goto :error
 
 echo.
-echo [3/3] Generando instalador .exe de RustNet Browser...
+echo [3/3] Generando icono oficial e instalador .exe de RustNet Browser...
+call node scripts/generate-icons.mjs
+if errorlevel 1 goto :error
 set CSC_IDENTITY_AUTO_DISCOVERY=false
 call npm run electron:build
 if errorlevel 1 goto :error

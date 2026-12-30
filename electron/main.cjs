@@ -1726,15 +1726,47 @@ ipcMain.handle('rustnet:download-media', async (_event, { tabId, url, filename }
   }
 });
 
-function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) {
-  const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
-  const downloadsDir = app.getPath('downloads');
-  const cleanTitle = sanitizeDownloadTitle(String(title || '').replace(/\.(mp4|webm|mkv)$/i, ''));
-  const displayFilename = `${cleanTitle}.mp4`;
-  const id = `ytdlp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const outputTemplate = path.join(downloadsDir, '%(title).110s.%(ext)s');
+const ALLOWED_YTDLP_QUALITIES = new Set(['best', '1080', '720', '480', '360', 'audio']);
 
+function normalizeYtDlpQuality(raw) {
+  const q = String(raw || 'best').toLowerCase().trim();
+  return ALLOWED_YTDLP_QUALITIES.has(q) ? q : 'best';
+}
+
+function buildYtDlpFormatSpec(quality, hasFfmpeg) {
+  if (quality === 'audio') {
+    return hasFfmpeg ? 'ba/b' : 'ba[ext=m4a]/ba/b';
+  }
+  if (quality === '1080' || quality === '720' || quality === '480' || quality === '360') {
+    const h = Number(quality);
+    if (hasFfmpeg) {
+      return `bv*[height<=${h}][ext=mp4]+ba[ext=m4a]/bv*[height<=${h}]+ba/b[height<=${h}][ext=mp4]/b[height<=${h}]/b[ext=mp4]/b`;
+    }
+    return `b[height<=${h}][ext=mp4][vcodec!=none][acodec!=none]/b[height<=${h}][ext=mp4]/b[ext=mp4][vcodec!=none][acodec!=none]/b[ext=mp4]/b`;
+  }
+  if (hasFfmpeg) {
+    return 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b';
+  }
+  return 'b[ext=mp4][vcodec!=none][acodec!=none]/b[ext=mp4]/b';
+}
+
+function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true, rawQuality = 'best') {
+  const quality = normalizeYtDlpQuality(rawQuality);
   const hasFfmpeg = Boolean(ffmpegBin && fs.existsSync(ffmpegBin));
+  const isAudio = quality === 'audio';
+  const formatSpec = buildYtDlpFormatSpec(quality, hasFfmpeg);
+  const command = isAudio
+    ? `yt-dlp -f "${formatSpec}" ${hasFfmpeg ? '-x --audio-format mp3' : ''} "${safeUrl}"`.replace(/\s+/g, ' ')
+    : `yt-dlp -f "${formatSpec}" --merge-output-format mp4 "${safeUrl}"`;
+
+  const downloadsDir = app.getPath('downloads');
+  const cleanTitle = sanitizeDownloadTitle(String(title || '').replace(/\.(mp4|webm|mkv|mp3|m4a)$/i, ''));
+  const qualityTag = quality === 'best' ? '' : isAudio ? ' (audio)' : ` (${quality}p)`;
+  const displayExt = isAudio ? (hasFfmpeg ? 'mp3' : 'm4a') : 'mp4';
+  const displayFilename = `${cleanTitle}${qualityTag}.${displayExt}`;
+  const id = `ytdlp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const outputTemplate = path.join(downloadsDir, `%(title).100s${qualityTag}.%(ext)s`);
+
   const args = [
     '--newline',
     '--no-warnings',
@@ -1743,15 +1775,32 @@ function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) 
     '--windows-filenames',
   ];
 
-  if (hasFfmpeg) {
+  if (isAudio) {
+    if (hasFfmpeg) {
+      args.push(
+        '--ffmpeg-location',
+        path.dirname(ffmpegBin),
+        '-f',
+        formatSpec,
+        '-x',
+        '--audio-format',
+        'mp3',
+        '--audio-quality',
+        '0'
+      );
+    } else {
+      args.push('-f', formatSpec);
+    }
+  } else if (hasFfmpeg) {
     // Only merge separate HD video + audio when ffmpeg exists; otherwise yt-dlp leaves split part files!
+    const sortSpec = quality === 'best' ? 'vcodec:h264,res,acodec:m4a' : `vcodec:h264,res:${quality},acodec:m4a`;
     args.push(
       '--ffmpeg-location',
       path.dirname(ffmpegBin),
       '-S',
-      'vcodec:h264,res,acodec:m4a',
+      sortSpec,
       '-f',
-      'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b',
+      formatSpec,
       '--merge-output-format',
       'mp4',
       '--remux-video',
@@ -1759,7 +1808,7 @@ function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) 
     );
   } else {
     // Guaranteed single pre-muxed .mp4 file with both video & audio (never downloads unmerged parts)
-    args.push('-f', 'b[ext=mp4][vcodec!=none][acodec!=none]/b[ext=mp4]/b');
+    args.push('-f', formatSpec);
   }
 
   args.push('--print', 'after_move:RUSTNET_FILE:%(filepath)s', '-o', outputTemplate, safeUrl);
@@ -1810,7 +1859,7 @@ function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) 
           }
           continue;
         }
-        const mergeMatch = line.match(/^\[(?:Merger|VideoRemuxer)\]\s+(?:Merging formats into|Remuxing video into)\s+"(.+)"$/i);
+        const mergeMatch = line.match(/^\[(?:Merger|VideoRemuxer|ExtractAudio)\]\s+(?:Merging formats into|Remuxing video into|Destination:)\s+"?([^"]+)"?$/i);
         if (mergeMatch && mergeMatch[1]) {
           finalPath = mergeMatch[1].trim();
           finalFilename = path.basename(finalPath) || displayFilename;
@@ -1870,11 +1919,11 @@ function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) 
         if (totalMb) downloadedMb = totalMb;
         emitUpdate('completed');
       } else if (hasFfmpeg && allowFallback) {
-        // If merged HD format failed for any reason, fall back automatically to single progressive MP4
-        emitUpdate('cancelled', 'Reintentando en MP4 directo…');
-        runYtDlpDownload(bin, safeUrl, title, '', false).catch(() => {});
+        // If merged HD or audio conversion failed for any reason, fall back automatically to single direct format
+        emitUpdate('cancelled', isAudio ? 'Reintentando en audio directo…' : 'Reintentando en MP4 directo…');
+        runYtDlpDownload(bin, safeUrl, title, '', false, quality).catch(() => {});
       } else {
-        emitUpdate('cancelled', lastErrorLine || 'No se pudo descargar el video en MP4');
+        emitUpdate('cancelled', lastErrorLine || (isAudio ? 'No se pudo descargar el audio' : 'No se pudo descargar el video en MP4'));
         if (!settled) {
           settled = true;
           resolve({ ok: false, error: lastErrorLine || 'No se pudo descargar el video', command });
@@ -1884,11 +1933,12 @@ function runYtDlpDownload(bin, safeUrl, title, ffmpegBin, allowFallback = true) 
   });
 }
 
-ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => {
+ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title, quality }) => {
   const safeUrl = isSafeYouTubeUrl(url);
   if (!safeUrl) return { ok: false, error: 'URL de YouTube no válida' };
 
-  const command = `yt-dlp -f "bv*+ba/b" --merge-output-format mp4 "${safeUrl}"`;
+  const safeQuality = normalizeYtDlpQuality(quality);
+  const command = `yt-dlp -f "${buildYtDlpFormatSpec(safeQuality, true)}" --merge-output-format mp4 "${safeUrl}"`;
   let bin = resolveYtDlpBinary();
   if (bin === 'yt-dlp') {
     // Check if global yt-dlp exists or install standalone silently
@@ -1917,13 +1967,13 @@ ipcMain.handle('rustnet:download-with-ytdlp', async (_event, { url, title }) => 
     ffmpegBin = await ensureFfmpegBinary().catch(() => '');
   }
 
-  let result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin);
+  let result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin, true, safeQuality);
 
   // Fallback if global binary vanished
   if (!result.ok && result.missingYtDlp) {
     try {
       bin = await ensureYtDlpBinary();
-      result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin);
+      result = await runYtDlpDownload(bin, safeUrl, title, ffmpegBin, true, safeQuality);
     } catch (err) {
       return {
         ok: false,
