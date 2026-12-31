@@ -328,7 +328,7 @@ fn handle_title_ipc(app: &AppHandle, tab_id: &str, raw_title: String) -> bool {
                     let count = meta.blocked;
                     let _ = app.emit("rustnet:blocked-count", json!({ "tabId": tab_id, "count": count }));
                 }
-            }
+            };
         }
         return true;
     }
@@ -380,7 +380,7 @@ fn handle_title_ipc(app: &AppHandle, tab_id: &str, raw_title: String) -> bool {
                 if let Some(tx) = pending.remove(&req_id) {
                     let _ = tx.send(parsed);
                 }
-            }
+            };
         }
         return true;
     }
@@ -464,7 +464,7 @@ pub async fn open_or_navigate_tab(
         }
         if let Ok(mut vis) = tabs_state.visible.write() {
             *vis = true;
-        }
+        };
     }
 
     if let Some(existing) = app.get_webview(&label) {
