@@ -47,16 +47,23 @@ jobs:
             if ($tag) {
               Write-Host "Installing castLabs ECS: $tag"
               npm install --no-save --legacy-peer-deps "github:castlabs/electron-releases#$tag"
-              if (Test-Path "node_modules/electron/dist/electron.exe") {
+              $pkgVer = (Get-Content "node_modules/electron/package.json" -Raw | ConvertFrom-Json).version
+              if ((Test-Path "node_modules/electron/dist/electron.exe") -and ($pkgVer -match 'wvcus')) {
                 $useEcs = $true
-                Write-Host "castLabs ECS installed successfully ($tag)"
+                Write-Host "castLabs ECS installed successfully ($tag, pkg=$pkgVer)"
                 "ecs_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+              } else {
+                Write-Warning "Electron package version '$pkgVer' does not look like castLabs ECS (+wvcus)."
               }
             }
           } catch {
             Write-Warning "Could not fetch castLabs ECS, falling back to standard Electron: $_"
           }
           if (-not $useEcs) {
+            if ("${{ secrets.EVS_ACCOUNT_NAME }}" -and "${{ secrets.EVS_PASSWD }}") {
+              Write-Error "EVS secrets are configured, so stock Electron fallback is disabled. Failed to install castLabs ECS (+wvcus)."
+              exit 1
+            }
             Write-Host "Installing standard Electron fallback..."
             npm install --no-save --legacy-peer-deps electron
           }
@@ -88,6 +95,8 @@ jobs:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
           EVS_NO_ASK: '1'
+          USE_ECS: ${{ steps.ecs.outputs.use_ecs }}
+          ECS_TAG: ${{ steps.ecs.outputs.ecs_tag }}
         run: |
           if ("${{ steps.ecs.outputs.use_ecs }}" -eq "true" -and (Test-Path "node_modules/electron/dist/electron.exe")) {
             npx electron-builder --win nsis --x64 --publish never "-c.electronDist=node_modules/electron/dist"

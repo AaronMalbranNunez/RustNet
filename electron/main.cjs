@@ -7,18 +7,54 @@ const https = require('https');
 const { spawn, execFileSync } = require('child_process');
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
-app.commandLine.appendSwitch('enable-features', 'VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization');
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-features', 'VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization');
+}
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const DRM_STREAMING_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|hulu\.com|tv\.apple\.com)$/i;
 const hasWidevineComponents = Boolean(components && typeof components.whenReady === 'function');
 const notifiedDrmHosts = new Set();
+
+function detectDrmBuildInfo() {
+  const execSigPath = `${process.execPath}.sig`;
+  let vmpSigPresent = false;
+  try {
+    vmpSigPresent = fs.existsSync(execSigPath);
+  } catch {}
+  let buildInfo = null;
+  try {
+    const infoPath = path.join(process.resourcesPath || '', 'drm-build-info.json');
+    if (infoPath && fs.existsSync(infoPath)) {
+      buildInfo = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+    }
+  } catch {}
+  const sigFiles = Array.isArray(buildInfo?.sigFiles) ? buildInfo.sigFiles : [];
+  if (!vmpSigPresent && sigFiles.length > 0) {
+    vmpSigPresent = true;
+  }
+  return {
+    isEcs: Boolean(buildInfo?.isEcs || hasWidevineComponents),
+    ecsTag: String(buildInfo?.ecsTag || ''),
+    vmpSignedByBuild: Boolean(buildInfo?.vmpSigned),
+    vmpSigPresent,
+    vmpError: String(buildInfo?.vmpError || ''),
+    sigFiles,
+  };
+}
+
+const initialDrmBuild = detectDrmBuildInfo();
 const drmStatus = {
   hasWidevine: hasWidevineComponents,
   ready: false,
   statusText: hasWidevineComponents ? 'Cargando componentes Widevine...' : 'No incluido en este ejecutable (requiere build castLabs ECS + firma EVS)',
   electronVersion: process.versions.electron || '',
-  error: '',
+  error: initialDrmBuild.vmpError || '',
+  isEcs: initialDrmBuild.isEcs,
+  ecsTag: initialDrmBuild.ecsTag,
+  vmpSignedByBuild: initialDrmBuild.vmpSignedByBuild,
+  vmpSigPresent: initialDrmBuild.vmpSigPresent,
+  sigFiles: initialDrmBuild.sigFiles,
 };
 
 function isDrmStreamingUrl(rawUrl) {
@@ -3349,6 +3385,13 @@ app.whenReady().then(async () => {
       const statusObj = typeof components.status === 'function' ? components.status() : {};
       const wv = statusObj && (statusObj['oimompecagnajdejgnnjijobebaeigek'] || Object.values(statusObj)[0]);
       drmStatus.ready = true;
+      const latestBuild = detectDrmBuildInfo();
+      drmStatus.isEcs = latestBuild.isEcs;
+      drmStatus.ecsTag = latestBuild.ecsTag;
+      drmStatus.vmpSignedByBuild = latestBuild.vmpSignedByBuild;
+      drmStatus.vmpSigPresent = latestBuild.vmpSigPresent;
+      drmStatus.sigFiles = latestBuild.sigFiles;
+      if (!drmStatus.error && latestBuild.vmpError) drmStatus.error = latestBuild.vmpError;
       drmStatus.statusText = wv && wv.status
         ? `Widevine listo (${wv.status}${wv.version ? ` v${wv.version}` : ''})`
         : 'Widevine listo (componentes cargados)';

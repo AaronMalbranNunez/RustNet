@@ -558,8 +558,9 @@ const YOUTUBE_AD_CSS = `
   }
 `;
 
-const DRM_SAFE_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com|aiv-cdn\.net|aiv-delivery\.net|pv-cdn\.net|a2z\.com|disneyplus\.com|bamgrid\.com|dssott\.com|disneystreaming\.com|netflix\.com|nflxvideo\.net|nflxext\.com|nflxso\.net|nflximg\.net|max\.com|hbomax\.com|warnermediacdn\.com|starplus\.com|paramountplus\.com|hulu\.com|hulustream\.com|tv\.apple\.com|crunchyroll\.com|vrv\.co|open\.spotify\.com|scdn\.co)$/i;
-const AD_OVERRIDE_ON_SAFE_RE = /(^|\.)(amazon-adsystem\.com|aaxads\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com)$/i;
+const DRM_SAFE_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com|aiv-cdn\.net|aiv-delivery\.net|pv-cdn\.net|a2z\.com|atv-ps(?:-eu|-fe)?\.amazon\.[a-z.]+|atv-ext(?:-eu|-fe)?\.amazon\.[a-z.]+|api\.amazon\.[a-z.]+|unagi(?:-na|-eu|-fe)?\.amazon\.[a-z.]+|fls-(?:na|eu|fe)\.amazon\.[a-z.]+|cloudfront\.net|akamaihd\.net|disneyplus\.com|bamgrid\.com|dssott\.com|disneystreaming\.com|netflix\.com|nflxvideo\.net|nflxext\.com|nflxso\.net|nflximg\.net|max\.com|hbomax\.com|warnermediacdn\.com|starplus\.com|paramountplus\.com|hulu\.com|hulustream\.com|tv\.apple\.com|crunchyroll\.com|vrv\.co|open\.spotify\.com|scdn\.co)$/i;
+const DRM_REFERRER_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|hulu\.com|tv\.apple\.com)$/i;
+const AD_OVERRIDE_ON_SAFE_RE = /(^|\.)(amazon-adsystem\.com|aaxads\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|scorecardresearch\.com|moatads\.com|doubleverify\.com|adsafeprotected\.com)$/i;
 
 // Custom user rules (uBlock/hosts syntax) managed at runtime from Power Tools
 let CUSTOM_ALLOW_DOMAINS = new Set();
@@ -729,12 +730,15 @@ function evaluateRequest(details) {
     return { blocked: true, rule: `hosts:${remoteHit}` };
   }
 
-  // 7. Third-party checks (never break first-party scripts/assets)
+  // 7. Third-party checks (never break first-party scripts/assets or DRM streaming players)
   let referrerHost = '';
   try {
-    if (details.referrer) referrerHost = new URL(details.referrer).hostname;
+    if (details.referrer) referrerHost = new URL(details.referrer).hostname.toLowerCase();
   } catch {
     // ignore
+  }
+  if (referrerHost && DRM_REFERRER_HOST_RE.test(referrerHost) && !AD_OVERRIDE_ON_SAFE_RE.test(host) && !findDomainInSet(host, BUILTIN_AD_DOMAINS)) {
+    return { blocked: false, rule: null };
   }
   const isThirdParty = Boolean(referrerHost && !isSameSite(host, referrerHost));
 

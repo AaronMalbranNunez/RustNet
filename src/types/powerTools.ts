@@ -112,6 +112,11 @@ export interface DrmStatus {
   statusText: string;
   electronVersion?: string;
   error?: string;
+  isEcs?: boolean;
+  ecsTag?: string;
+  vmpSignedByBuild?: boolean;
+  vmpSigPresent?: boolean;
+  sigFiles?: string[];
 }
 
 export interface WorkspaceTabSnapshot {

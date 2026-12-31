@@ -93,6 +93,35 @@ export const AdvancedToolsView: React.FC = () => {
   // DoH & DRM
   const [doh, setDoh] = useState<DohSettings>({ provider: 'default', customUrl: '' });
   const [drm, setDrm] = useState<DrmStatus | null>(null);
+  const [emeResult, setEmeResult] = useState<string>('');
+  const [emeTesting, setEmeTesting] = useState(false);
+
+  const testWidevineEme = useCallback(async () => {
+    setEmeTesting(true);
+    setEmeResult('');
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.requestMediaKeySystemAccess !== 'function') {
+        setEmeResult('EME no disponible en este entorno.');
+        return;
+      }
+      const access = await navigator.requestMediaKeySystemAccess('com.widevine.alpha', [
+        {
+          initDataTypes: ['cenc'],
+          videoCapabilities: [
+            { contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: 'SW_SECURE_DECODE' },
+            { contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: 'SW_SECURE_CRYPTO' },
+          ],
+          audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+        },
+      ]);
+      const cfg = access.getConfiguration();
+      setEmeResult(`OK: Widevine disponible (${cfg.videoCapabilities?.[0]?.robustness || 'SW_SECURE'}). Si sigue fallando, verificá el archivo .sig / firma VMP.`);
+    } catch (err) {
+      setEmeResult(`RECHAZADO: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setEmeTesting(false);
+    }
+  }, []);
 
   // Workspaces & Profiles form
   const [wsName, setWsName] = useState('');
@@ -825,17 +854,52 @@ export const AdvancedToolsView: React.FC = () => {
               <span className="material-symbols-outlined text-[18px] text-amber-500" aria-hidden="true">verified_user</span>
               <span>Diagnóstico DRM / Widevine (Prime Video, Disney+, Netflix)</span>
             </h3>
-            <div className={`p-3 rounded-xl border text-[12px] space-y-1 ${
-              drm?.ready
+            <div className={`p-3 rounded-xl border text-[12px] space-y-1.5 ${
+              drm?.ready && (drm?.vmpSigPresent || drm?.vmpSignedByBuild)
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
             }`}>
               <div className="font-semibold">{drm?.statusText || (bridge ? 'Consultando estado...' : 'Solo disponible en escritorio Windows')}</div>
-              {drm?.electronVersion && <div className="font-mono text-[11px]">Motor: Electron {drm.electronVersion}</div>}
-              {drm?.error && <div className="font-mono text-[11px]">Detalle: {drm.error}</div>}
+              {drm?.electronVersion && <div className="font-mono text-[11px]">Motor: Electron {drm.electronVersion} {drm.ecsTag ? `(${drm.ecsTag})` : ''}</div>}
+              {bridge && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] font-mono pt-1">
+                  <div>castLabs ECS: {drm?.isEcs ? 'SI' : 'NO'}</div>
+                  <div>Firma VMP (.sig): {drm?.vmpSigPresent || drm?.vmpSignedByBuild ? 'SI' : 'NO'}</div>
+                </div>
+              )}
+              {drm?.sigFiles && drm.sigFiles.length > 0 && (
+                <div className="font-mono text-[10.5px] opacity-80 break-all">Firmas: {drm.sigFiles.join(', ')}</div>
+              )}
+              {drm?.error && <div className="font-mono text-[11px] text-red-600 dark:text-red-300">Detalle: {drm.error}</div>}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={testWidevineEme}
+                disabled={emeTesting}
+                className="h-8 px-3 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {emeTesting ? 'Probando...' : 'Probar Widevine (EME)'}
+              </button>
+              <button
+                type="button"
+                onClick={loadConfig}
+                className="h-8 px-3 rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-medium cursor-pointer"
+              >
+                Actualizar estado
+              </button>
+            </div>
+            {emeResult && (
+              <div className={`p-2.5 rounded-lg text-[11.5px] font-mono border ${
+                emeResult.startsWith('OK:')
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-red-500/10 border-red-500/30 text-red-700 dark:text-red-300'
+              }`}>
+                {emeResult}
+              </div>
+            )}
             <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant leading-relaxed">
-              Si Prime Video muestra el error <strong>GU85HKX66NVFNQ9Y</strong>, significa que el ejecutable actual no tiene la firma VMP (Verified Media Path) de Widevine. Para resolverlo debés instalar el nuevo instalador compilado en GitHub Actions con castLabs ECS + tus secretos EVS.
+              Si <strong>Firma VMP (.sig)</strong> dice <strong>NO</strong>, el instalador se compiló sin firma de producción (o falló silenciosamente en versiones anteriores). Con este ajuste el build de Windows firma en <code>afterSign</code> y verifica los archivos <code>.sig</code>.
             </p>
           </div>
         </div>
