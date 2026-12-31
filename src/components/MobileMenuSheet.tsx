@@ -24,6 +24,14 @@ export const MobileMenuSheet: React.FC = () => {
     setLang,
     turboDownloadsEnabled,
     toggleTurboDownloads,
+    setCommandPaletteOpen,
+    toggleSplitView,
+    triggerPip,
+    captureScreenshot,
+    exportPdf,
+    clearCurrentSiteData,
+    closeSiteAudit,
+    closeDevTools,
     t,
   } = useBrowser();
 
@@ -203,6 +211,83 @@ export const MobileMenuSheet: React.FC = () => {
           >
             <span className="material-symbols-outlined text-[20px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">handyman</span>
             <span className="flex-1 text-left">{t('powerTools')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(() => openSettingsTab('advanced'))}
+            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-electric-blue" aria-hidden="true">developer_mode</span>
+            <span className="flex-1 text-left truncate">Consola Avanzada</span>
+            <span className="text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">Red / DoH / DRM</span>
+          </button>
+
+          <div className="grid grid-cols-2 gap-1.5 py-1">
+            <button
+              type="button"
+              onClick={() => runAndClose(() => setCommandPaletteOpen(true))}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">terminal</span>
+              <span className="truncate">Comandos (Ctrl+K)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runAndClose(() => toggleSplitView())}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">splitscreen</span>
+              <span className="truncate">Vista dividida</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runAndClose(() => captureScreenshot(activeTab.id))}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">screenshot</span>
+              <span className="truncate">Captura PNG</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runAndClose(() => exportPdf(activeTab.id))}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">picture_as_pdf</span>
+              <span className="truncate">Exportar PDF</span>
+            </button>
+            {activeTab.route === 'web' && (
+              <button
+                type="button"
+                onClick={() => runAndClose(() => triggerPip(activeTab.id))}
+                className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">picture_in_picture_alt</span>
+                <span className="truncate">PiP</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => runAndClose(() => { clearCurrentSiteData(activeTab.id).catch(() => {}); })}
+              className="h-9 px-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center gap-2 text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[17px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">delete_sweep</span>
+              <span className="truncate">Limpiar sitio</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              runAndClose(() => {
+                closeDevTools();
+                if (activeTab.route === 'audit') closeSiteAudit();
+              })
+            }
+            className="w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13.5px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">close</span>
+            <span className="flex-1 text-left">Cerrar Inspección / DevTools</span>
           </button>
 
           <button

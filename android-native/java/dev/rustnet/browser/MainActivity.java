@@ -56,15 +56,19 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends BridgeActivity {
     private static final Pattern AD_PATH_RE = Pattern.compile(
-            "(/pagead/|/api/stats/ads|/api/stats/atr|/get_midroll_info|/ptracking|/adserver/|/adservice/|/adsystem/|/prebid[\\w.-]*\\.js|/gpt/pubads|/show_ads\\.js|/adsbygoogle\\.js|/popunder[\\w.-]*\\.js|/pop\\.js\\?|/pop\\.php|/afu\\.php|/aclib\\.js|/invoke\\.js|/atoptions|/script/pop|/i18n/pixel|/doubleclick\\.net|/googlesyndication\\.com|/youtubei/v1/log_event|/banners?/|/publicidad/|/vast[\\w.-]*\\.xml|/vpaid[\\w.-]*\\.js|/rtb/|/adclick|/adview)",
+            "(/youtubei/v1/player/ad_break|/pagead/|/api/stats/ads|/api/stats/atr|/get_midroll_info|/ptracking|/adserver/|/adservice/|/adsystem/|/prebid[\\w.-]*\\.js|/gpt/pubads|/show_ads\\.js|/adsbygoogle\\.js|/popunder[\\w.-]*\\.js|/pop\\.js\\?|/pop\\.php|/afu\\.php|/apu\\.php|/ntfc\\.php|/tag\\.min\\.js|/pfe/current/|/400/\\d+|/401/\\d+|/500/\\d+|/aclib\\.js|/invoke\\.js|/atoptions|/script/pop|/in-page[-_]?push|/inpage|/vignette[\\w.-]*\\.js|/interstitial[\\w.-]*\\.js|/push[-_.]?notif|/i18n/pixel|/doubleclick\\.net|/googlesyndication\\.com|/youtubei/v1/log_event|/banners?/|/publicidad/|/vast[\\w.-]*\\.xml|/vpaid[\\w.-]*\\.js|/rtb/|/adclick|/adview)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern AD_QUERY_RE = Pattern.compile(
-            "[?&](zoneid|zone_id|popunder|clickid|click_id|subid|sub_id|offer_id|aff_id|campaign_id|creative_id|ad_id|adzone|pubid|bannerid|b_id)=",
+            "[?&](zoneid|zone_id|zone|zid|idzone|spot_id|widget_id|popunder|clickid|click_id|subid|sub_id|offer_id|aff_id|campaign_id|creative_id|ad_id|adzone|pubid|bannerid|b_id)=",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern AD_SUBDOMAIN_RE = Pattern.compile(
-            "^(ads?|adserver|adservice|adsystem|pagead\\d*|pop|popunder|trk|tracker|telemetry|analytics|pixel|events?|beacon|syndication|rtb|clicks?|go|out|track|cdn-ads|banners?)\\.",
+            "^(ads?|adserver|adservice|adsystem|pagead\\d*|pop|popunder|push|inpage|rotator|delivery|trk|tracker|telemetry|analytics|pixel|events?|beacon|syndication|rtb|clicks?|go|out|track|cdn-ads|banners?)\\.",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern DRM_SAFE_HOST_RE = Pattern.compile(
+            "(^|\\.)(primevideo\\.com|primevideo\\.tv|amazonvideo\\.com|media-amazon\\.com|ssl-images-amazon\\.com|images-amazon\\.com|aiv-cdn\\.net|aiv-delivery\\.net|pv-cdn\\.net|a2z\\.com|disneyplus\\.com|bamgrid\\.com|dssott\\.com|disneystreaming\\.com|netflix\\.com|nflxvideo\\.net|nflxext\\.com|nflxso\\.net|nflximg\\.net|max\\.com|hbomax\\.com|warnermediacdn\\.com|starplus\\.com|paramountplus\\.com|hulu\\.com|hulustream\\.com|tv\\.apple\\.com|crunchyroll\\.com|vrv\\.co|open\\.spotify\\.com|scdn\\.co)$",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern VIDEO_URL_RE = Pattern.compile(
@@ -80,7 +84,8 @@ public class MainActivity extends BridgeActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Map<String, TabEntry> tabViews = new HashMap<>();
     private final Map<Long, DownloadMeta> activeDownloads = new ConcurrentHashMap<>();
-    private final Set<String> adDomains = new HashSet<>();
+    private final Set<String> adDomains = ConcurrentHashMap.newKeySet();
+    private final Set<String> remoteAdDomains = ConcurrentHashMap.newKeySet();
 
     private FrameLayout rootOverlayContainer;
     private FrameLayout fullscreenContainer;
@@ -111,6 +116,7 @@ public class MainActivity extends BridgeActivity {
         String lastYtVideoId = "";
         boolean readerActive = false;
         long lastPopupAt = 0L;
+        long lastLightCssAt = 0L;
         final LinkedHashMap<String, JSONObject> detectedMedia = new LinkedHashMap<>();
 
         TabEntry(String id, WebView webView, boolean isPrivate) {
@@ -258,6 +264,69 @@ public class MainActivity extends BridgeActivity {
         auditEngineJs = readAsset("rustnet/audit-engine.js");
         overflowCheckJs = readAsset("rustnet/overflow-check.js");
         contentShieldJs = readAsset("rustnet/content-shield.js");
+
+        // Load cached remote hosts list (70k+ domains) and refresh in background every 24h
+        new Thread(this::loadAndSyncRemoteHosts, "rustnet-hosts-sync").start();
+    }
+
+    private void loadAndSyncRemoteHosts() {
+        java.io.File cacheFile = new java.io.File(getFilesDir(), "rustnet-hosts.txt");
+        if (cacheFile.exists()) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(cacheFile), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String d = line.trim().toLowerCase();
+                    if (!d.isEmpty()) remoteAdDomains.add(d);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        long oneDayMs = 24L * 60L * 60L * 1000L;
+        if (remoteAdDomains.size() > 1000 && (System.currentTimeMillis() - cacheFile.lastModified()) < oneDayMs) {
+            return;
+        }
+        String[] urls = new String[] {
+                "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
+                "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+        };
+        Set<String> merged = new HashSet<>();
+        for (String u : urls) {
+            try {
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "RustNetBrowser/1.0");
+                if (conn.getResponseCode() == 200) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        int count = 0;
+                        while ((line = br.readLine()) != null && count < 150000) {
+                            String trimmed = line.trim();
+                            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                            String[] parts = trimmed.split("\\s+");
+                            if (parts.length < 2) continue;
+                            if (!"0.0.0.0".equals(parts[0]) && !"127.0.0.1".equals(parts[0])) continue;
+                            String dom = parts[1].toLowerCase().replaceAll("\\.$", "");
+                            if (dom.isEmpty() || "localhost".equals(dom) || !dom.contains(".")) continue;
+                            merged.add(dom);
+                            count++;
+                        }
+                    }
+                }
+                conn.disconnect();
+            } catch (Exception ignored) {
+            }
+        }
+        if (merged.size() > 500) {
+            remoteAdDomains.addAll(merged);
+            try (java.io.BufferedWriter bw = new java.io.BufferedWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(cacheFile), StandardCharsets.UTF_8))) {
+                for (String d : merged) {
+                    bw.write(d);
+                    bw.newLine();
+                }
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private String readAsset(String assetPath) {
@@ -583,10 +652,22 @@ public class MainActivity extends BridgeActivity {
             }
 
             @Override
+            public void onLoadResource(WebView view, String url) {
+                super.onLoadResource(view, url);
+                if (entry.shieldsEnabled && url != null && url.startsWith("http")) {
+                    // Re-inject lazily if the page cleared <head> during SPA or early load
+                    injectPageShieldsLight(entry);
+                }
+            }
+
+            @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String reqUrl = request.getUrl() != null ? request.getUrl().toString() : "";
                 if (reqUrl.startsWith("http://") || reqUrl.startsWith("https://")) {
-                    if (entry.shieldsEnabled && !request.isForMainFrame() && shouldBlockUrl(reqUrl, entry.url)) {
+                    Map<String, String> hdrs = request.getRequestHeaders();
+                    String ref = hdrs != null ? (hdrs.get("Referer") != null ? hdrs.get("Referer") : hdrs.get("referer")) : null;
+                    String pageCtx = (ref != null && !ref.isEmpty()) ? ref : entry.url;
+                    if (entry.shieldsEnabled && !request.isForMainFrame() && shouldBlockUrl(reqUrl, pageCtx)) {
                         entry.blocked += 1;
                         try {
                             JSONObject b = new JSONObject();
@@ -609,7 +690,20 @@ public class MainActivity extends BridgeActivity {
                 Uri uri = request.getUrl();
                 if (uri == null) return false;
                 String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
-                return !scheme.equals("http") && !scheme.equals("https");
+                if (!scheme.equals("http") && !scheme.equals("https")) return true;
+                String nextUrl = uri.toString();
+                if (entry.shieldsEnabled && matchesAdDomain(uri.getHost() != null ? uri.getHost() : "") && !isSameSite(nextUrl, entry.url)) {
+                    entry.blocked += 1;
+                    try {
+                        JSONObject b = new JSONObject();
+                        b.put("tabId", entry.id);
+                        b.put("count", entry.blocked);
+                        emitToRenderer("rustnet:blocked-count", b);
+                    } catch (Exception ignored) {
+                    }
+                    return true;
+                }
+                return false;
             }
         });
 
@@ -702,19 +796,31 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void injectPageShieldsLight(TabEntry entry) {
+        if (!entry.shieldsEnabled) return;
+        long now = System.currentTimeMillis();
+        if (now - entry.lastLightCssAt < 1200L) return;
+        entry.lastLightCssAt = now;
+        mainHandler.post(() -> {
+            String js = "(() => { if (!window.__rustnetShieldsEnabled || !window.__rustnetAdCssText) return; if (!document.getElementById('rustnet-ad-css')) { const st = document.createElement('style'); st.id = 'rustnet-ad-css'; st.textContent = window.__rustnetAdCssText; (document.head || document.documentElement).appendChild(st); } })();";
+            entry.webView.evaluateJavascript(js, null);
+        });
+    }
+
     private void injectPageShields(TabEntry entry) {
-        String flag = "window.__rustnetShieldsEnabled=" + (entry.shieldsEnabled ? "true" : "false")
-                + ";window.__rustnetSafetyEnabled=" + (siteSafetyEnabled ? "true" : "false") + ";";
         String css = entry.shieldsEnabled
                 ? (globalAdCss + (isYouTubeHost(entry.url) ? ("\n" + youtubeAdCss) : ""))
                 : "";
-        String b64Css = Base64.encodeToString(css.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        String quotedCss = JSONObject.quote(css);
+        String flag = "window.__rustnetShieldsEnabled=" + (entry.shieldsEnabled ? "true" : "false")
+                + ";window.__rustnetSafetyEnabled=" + (siteSafetyEnabled ? "true" : "false")
+                + ";window.__rustnetAdCssText=" + quotedCss + ";";
         String cssInject = "(() => {"
                 + flag
                 + "const id='rustnet-ad-css';"
                 + "let st=document.getElementById(id);"
                 + (entry.shieldsEnabled
-                    ? "if(!st){st=document.createElement('style');st.id=id;(document.head||document.documentElement).appendChild(st);}st.textContent=atob('" + b64Css + "');"
+                    ? "if(!st){st=document.createElement('style');st.id=id;(document.head||document.documentElement).appendChild(st);}st.textContent=window.__rustnetAdCssText;"
                     : "if(st)st.remove();")
                 + "})();";
         mainHandler.post(() -> {
@@ -766,9 +872,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean matchesAdDomain(String host) {
-        String h = host.toLowerCase();
+        String h = host.toLowerCase().replaceAll("\\.$", "");
         while (!h.isEmpty()) {
-            if (adDomains.contains(h)) return true;
+            if (adDomains.contains(h) || remoteAdDomains.contains(h)) return true;
             int dot = h.indexOf('.');
             if (dot == -1) break;
             h = h.substring(dot + 1);
@@ -781,10 +887,18 @@ public class MainActivity extends BridgeActivity {
             URI uri = URI.create(rawUrl);
             String host = uri.getHost();
             if (host == null) return false;
-            if (matchesAdDomain(host)) return true;
+            String lowerHost = host.toLowerCase();
+            // Protect official DRM streaming video hosts and core auth/search scripts
+            if (DRM_SAFE_HOST_RE.matcher(lowerHost).find() && !lowerHost.contains("amazon-adsystem") && !lowerHost.contains("aaxads")) {
+                return false;
+            }
+            if (lowerHost.endsWith("gstatic.com") || lowerHost.endsWith("recaptcha.net") || lowerHost.endsWith("hcaptcha.com")) {
+                return false;
+            }
+            if (matchesAdDomain(lowerHost)) return true;
             if (AD_PATH_RE.matcher(rawUrl).find()) return true;
             if (pageUrl != null && !pageUrl.isEmpty() && !isSameSite(rawUrl, pageUrl)) {
-                if (AD_SUBDOMAIN_RE.matcher(host).find() || AD_QUERY_RE.matcher(rawUrl).find()) {
+                if (AD_SUBDOMAIN_RE.matcher(lowerHost).find() || AD_QUERY_RE.matcher(rawUrl).find()) {
                     return true;
                 }
             }

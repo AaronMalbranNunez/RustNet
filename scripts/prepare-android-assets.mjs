@@ -45,51 +45,124 @@ const androidContentShield = `(() => {
 
   const host = (location.hostname || '').toLowerCase();
   const isYT = host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com');
+  const isDrmSite = /(^|\\.)(primevideo\\.com|primevideo\\.tv|amazonvideo\\.com|amazon\\.[a-z.]+|disneyplus\\.com|netflix\\.com|max\\.com|hbomax\\.com|starplus\\.com|paramountplus\\.com|tv\\.apple\\.com|hulu\\.com|crunchyroll\\.com|open\\.spotify\\.com)$/i.test(host);
 
-  // Anti-popunder window.open guard for streaming/anime sites
+  // Keep RustNet ad-block CSS alive even if a page tries to wipe <head>
+  const ensureCss = () => {
+    try {
+      if (!window.__rustnetShieldsEnabled || !window.__rustnetAdCssText || isDrmSite) {
+        const old = document.getElementById('rustnet-ad-css');
+        if (old && !window.__rustnetShieldsEnabled) old.remove();
+        return;
+      }
+      let st = document.getElementById('rustnet-ad-css');
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'rustnet-ad-css';
+        (document.head || document.documentElement).appendChild(st);
+      }
+      if (st.textContent !== window.__rustnetAdCssText) {
+        st.textContent = window.__rustnetAdCssText;
+      }
+    } catch {}
+  };
+  setInterval(ensureCss, 1000);
+  ensureCss();
+
+  if (isDrmSite) return;
+
+  // Anti-popunder window.open & ad-network iframe guard for streaming/anime/news sites
   if (!isYT) {
+    const AD_POP_RE = /(popads|popcash|propellerads|adsterra|exoclick|exosrv|realsrv|magsrv|tsyndicate|trafficjunky|trafficstars|hilltopads|clickadu|clickaine|adcash|galaksion|evadav|monetag|propu\\.sh|ntfc\\.php|notix|highperformanceformat|highrevenuegate|profitable|zoneid=|popunder=|clickid=|bet365|1xbet|caliente\\.mx|stake\\.com|bongacams|stripchat|chaturbate|livejasmin)/i;
+    const AD_IFRAME_RE = /(doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|exoclick|exosrv|realsrv|magsrv|tsyndicate|trafficjunky|trafficstars|popads|popcash|propellerads|propu\\.sh|monetag|ntfc\\.php|notix|hilltopads|clickadu|adcash|galaksion|adsterra|highperformanceformat|highrevenuegate|profitable|a-ads\\.com|adskeeper|pubfuture|bidgear)/i;
     try {
       const origOpen = window.open;
       window.open = function (url, name, specs) {
-        if (window.__rustnetShieldsEnabled && url) {
-          const s = String(url);
-          if (/(popads|popcash|propellerads|adsterra|exoclick|trafficjunky|hilltopads|clickadu|zoneid=|popunder=|clickid=|bet365|1xbet|caliente\.mx|stake\.com)/i.test(s)) {
-            return null;
-          }
+        if (window.__rustnetShieldsEnabled) {
+          const s = String(url || '');
+          if (!s || s === 'about:blank' || AD_POP_RE.test(s)) return null;
         }
         return origOpen ? origOpen.call(this, url, name, specs) : null;
       };
     } catch {}
+    // Block ad push notifications
+    try {
+      if (typeof window.Notification === 'function') {
+        window.Notification.requestPermission = function (cb) {
+          if (window.__rustnetShieldsEnabled) {
+            if (typeof cb === 'function') try { cb('denied'); } catch {}
+            return Promise.resolve('denied');
+          }
+          return Promise.resolve('denied');
+        };
+      }
+    } catch {}
     // Neutralize common popunder script loaders
-    for (const k of ['popMagic', 'betterJsPop', '_pop']) {
+    for (const k of ['popMagic', 'betterJsPop', '_pop', 'aclib']) {
       try {
         Object.defineProperty(window, k, { configurable: true, get: () => undefined, set: () => {} });
       } catch {}
     }
-    // Remove invisible full-screen click-hijack overlays
+    const trackedShadows = new Set();
+    try {
+      const origAttach = Element.prototype.attachShadow;
+      if (origAttach) {
+        Element.prototype.attachShadow = function (init) {
+          const sr = origAttach.call(this, init);
+          try { this.__rnShadow = sr; trackedShadows.add(this); } catch {}
+          return sr;
+        };
+      }
+    } catch {}
+    const AD_MODAL_RE = /(haga clic en permitir|pulsa permitir|click allow|tap allow|verify you are human|su dispositivo est[aá] infectado|ganaste un premio|desactiva tu bloqueador|recompensas incre[ií]bles)/i;
+    // Remove invisible full-screen click-hijack overlays & ad iframes
     const killOverlays = () => {
       if (!window.__rustnetShieldsEnabled) return;
+      ensureCss();
       try {
+        for (const f of document.querySelectorAll('iframe[src]')) {
+          if (AD_IFRAME_RE.test(f.getAttribute('src') || '')) f.remove();
+        }
+        for (const sh of Array.from(trackedShadows)) {
+          if (!sh.isConnected) { trackedShadows.delete(sh); continue; }
+          const txt = (sh.__rnShadow?.textContent || '').toLowerCase();
+          if (AD_MODAL_RE.test(txt)) { sh.remove(); trackedShadows.delete(sh); }
+        }
         const w = window.innerWidth || 0;
         const h = window.innerHeight || 0;
         if (w < 200 || h < 200) return;
-        for (const el of document.querySelectorAll('div, a, section')) {
+        for (const el of document.querySelectorAll('div, a, section, aside, ins')) {
+          if (el.closest('header, nav, main, form')) continue;
           const cs = getComputedStyle(el);
           if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
           const z = parseInt(cs.zIndex, 10) || 0;
-          if (z < 900) continue;
+          if (z < 100) continue;
           const r = el.getBoundingClientRect();
-          if (r.width >= w * 0.75 && r.height >= h * 0.75) {
+          if (r.width >= w * 0.7 && r.height >= h * 0.7) {
             const bg = cs.backgroundColor || '';
             const op = parseFloat(cs.opacity);
-            if ((op === 0 || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') && !el.querySelector('video, iframe, input')) {
+            if ((op < 0.08 || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') && !el.querySelector('video, iframe, input')) {
               el.remove();
             }
+          } else if (z >= 900 && cs.position === 'fixed' && !el.querySelector('video, input, form')) {
+            const txt = (el.innerText || '').toLowerCase();
+            if (AD_MODAL_RE.test(txt)) el.remove();
+            const a = el.tagName === 'A' ? el : el.querySelector('a[href]');
+            if (a && AD_POP_RE.test(a.getAttribute('href') || '')) el.remove();
           }
         }
       } catch {}
     };
-    setInterval(killOverlays, 1200);
+    const startObs = () => {
+      try {
+        const obs = new MutationObserver(killOverlays);
+        obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      } catch {}
+      setInterval(killOverlays, 600);
+      killOverlays();
+    };
+    if (document.documentElement) startObs();
+    else document.addEventListener('DOMContentLoaded', startObs, { once: true });
     return;
   }
 

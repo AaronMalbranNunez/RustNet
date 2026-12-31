@@ -78,6 +78,8 @@ export const SiteAuditView: React.FC = () => {
     auditReport,
     auditRunning,
     runSiteAudit,
+    closeSiteAudit,
+    closeDevTools,
     viewportPreset,
     setViewportPreset,
     openWebUrl,
@@ -268,15 +270,25 @@ export const SiteAuditView: React.FC = () => {
             {t('auditEmptyDesc')}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => runSiteAudit()}
-          disabled={auditRunning}
-          className="h-10 px-5 rounded-xl bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer hover:brightness-105 transition disabled:opacity-60"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">search_check</span>
-          <span>{auditRunning ? t('auditAnalyzing') : t('auditAnalyzeBtn')}</span>
-        </button>
+        <div className="flex items-center justify-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => runSiteAudit()}
+            disabled={auditRunning}
+            className="h-10 px-5 rounded-xl bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer hover:brightness-105 transition disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">search_check</span>
+            <span>{auditRunning ? t('auditAnalyzing') : t('auditAnalyzeBtn')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={closeSiteAudit}
+            className="h-10 px-4 rounded-xl border border-light-outline-variant/70 dark:border-dark-outline-variant text-[13px] font-medium text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+            <span>Cerrar</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -373,6 +385,29 @@ export const SiteAuditView: React.FC = () => {
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
             <span>JSON</span>
+          </button>
+
+          {getDesktopBridge()?.closeDevTools && (
+            <button
+              type="button"
+              onClick={closeDevTools}
+              title="Cerrar ventana DevTools"
+              className="h-8 px-2.5 rounded-lg border border-light-outline-variant/70 dark:border-dark-outline-variant text-[12px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">terminal</span>
+              <span>Cerrar DevTools</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={closeSiteAudit}
+            title="Cerrar inspección"
+            aria-label="Cerrar inspección"
+            className="h-8 px-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 text-[12px] font-semibold inline-flex items-center gap-1 hover:bg-red-500/20 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+            <span>Cerrar</span>
           </button>
         </div>
       </div>

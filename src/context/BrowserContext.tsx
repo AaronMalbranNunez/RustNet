@@ -14,6 +14,7 @@ import { getDesktopBridge, isDesktopBrowser, type VideoDownloadQuality } from '.
 import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
 import { evaluateSiteSafety, type SiteSafetyResult } from '../utils/siteSafety';
 import type { AuditViewportPreset, SiteAuditReport } from '../types/audit';
+import type { ProfileItem, SplitViewState, WorkspaceItem } from '../types/powerTools';
 import type {
   BangItem,
   BookmarkItem,
@@ -131,7 +132,35 @@ interface BrowserContextValue {
   auditReport: SiteAuditReport | null;
   auditRunning: boolean;
   runSiteAudit: (sourceTabId?: string) => void;
+  closeSiteAudit: () => void;
   omniboxFocusNonce: number;
+  // Intermediate & Advanced Tools
+  workspaces: WorkspaceItem[];
+  saveWorkspace: (name: string, color?: string) => void;
+  restoreWorkspace: (id: string) => void;
+  deleteWorkspace: (id: string) => void;
+  profiles: ProfileItem[];
+  activeProfileId: string;
+  createProfile: (name: string, color?: string) => void;
+  switchProfile: (id: string) => void;
+  deleteProfile: (id: string) => void;
+  splitView: SplitViewState;
+  toggleSplitView: (initialUrl?: string) => void;
+  setSplitViewUrl: (url: string) => void;
+  setSplitViewRatio: (ratio: number) => void;
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  autoSuspendMinutes: number;
+  setAutoSuspendMinutes: (mins: number) => void;
+  toggleTabMute: (tabId: string) => void;
+  suspendTab: (tabId: string) => void;
+  wakeTab: (tabId: string) => void;
+  toggleDevTools: () => void;
+  closeDevTools: () => void;
+  triggerPip: (tabId?: string) => void;
+  captureScreenshot: (tabId?: string) => void;
+  exportPdf: (tabId?: string) => void;
+  clearCurrentSiteData: (tabId?: string) => Promise<void>;
 }
 
 const DEFAULT_PRIVACY: PrivacySettings = {
@@ -195,6 +224,8 @@ function getRouteMeta(route: RouteId, query?: string, articleId?: string, lang: 
     }
     case 'tools':
       return { title: dict.tabPowerTools || 'Power Tools', icon: 'handyman', url: 'rustnet://tools' };
+    case 'advanced':
+      return { title: lang === 'es' ? 'Herramientas Avanzadas' : 'Advanced Tools', icon: 'terminal', url: 'rustnet://advanced' };
     case 'audit':
       return { title: dict.tabAudit || 'Site Audit', icon: 'troubleshoot', url: 'rustnet://audit' };
     case 'settings-privacy':
@@ -328,6 +359,28 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [auditReport, setAuditReport] = useState<SiteAuditReport | null>(null);
   const [auditRunning, setAuditRunning] = useState(false);
 
+  const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>(() =>
+    readJson<WorkspaceItem[]>('rustnet_workspaces', [])
+  );
+  const [profiles, setProfiles] = useState<ProfileItem[]>(() =>
+    readJson<ProfileItem[]>('rustnet_profiles', [
+      { id: 'default', name: 'Principal', color: '#3B82F6', icon: 'person' },
+    ])
+  );
+  const [activeProfileId, setActiveProfileId] = useState<string>(() =>
+    localStorage.getItem('rustnet_active_profile') || 'default'
+  );
+  const [splitView, setSplitView] = useState<SplitViewState>({
+    enabled: false,
+    url: 'https://developer.mozilla.org',
+    ratio: 0.5,
+  });
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [autoSuspendMinutes, setAutoSuspendMinutesState] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('rustnet_auto_suspend_min') || 0);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  });
+
   useEffect(() => {
     installLocalAuditCollectors();
   }, []);
@@ -394,6 +447,34 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     localStorage.setItem('rustnet_extensions', JSON.stringify(extensions));
   }, [extensions]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_workspaces', JSON.stringify(workspaces));
+  }, [workspaces]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_profiles', JSON.stringify(profiles));
+  }, [profiles]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_active_profile', activeProfileId);
+  }, [activeProfileId]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_auto_suspend_min', String(autoSuspendMinutes));
+  }, [autoSuspendMinutes]);
+
+  // Global keyboard shortcuts (Ctrl+K / Cmd+K for Command Palette, Escape to close)
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const mod = ev.ctrlKey || ev.metaKey;
+      const k = ev.key.toLowerCase();
+      if (mod && !ev.shiftKey && !ev.altKey && k === 'k') {
+        ev.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      } else if (ev.key === 'Escape' && commandPaletteOpen) {
+        setCommandPaletteOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [commandPaletteOpen]);
 
   // Gentle simulated active download progress (web preview only; real desktop downloads use Electron events)
   useEffect(() => {
@@ -467,7 +548,18 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setActiveTabId(id);
     setShieldsOpen(false);
     setSafetyOpen(false);
-  }, []);
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== id) return tab;
+        const updated = { ...tab, lastActiveAt: Date.now() };
+        if (tab.suspended && tab.route === 'web' && tab.webUrl) {
+          getDesktopBridge()?.openUrl(tab.id, tab.webUrl, tab.isPrivate, tab.profileId || activeProfileId);
+          return { ...updated, suspended: false, webLoading: true };
+        }
+        return updated;
+      })
+    );
+  }, [activeProfileId]);
 
   const addNewTab = useCallback((options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => {
     const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -545,8 +637,16 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
-    bridge.setOverlayOpen(shieldsOpen || safetyOpen || downloadsOpen || tabSwitcherOpen || mobileMenuOpen || contextMenuOpen);
-  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen, contextMenuOpen]);
+    bridge.setOverlayOpen(
+      shieldsOpen ||
+        safetyOpen ||
+        downloadsOpen ||
+        tabSwitcherOpen ||
+        mobileMenuOpen ||
+        contextMenuOpen ||
+        commandPaletteOpen
+    );
+  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen, contextMenuOpen, commandPaletteOpen]);
 
   const tRef = React.useRef(t);
   tRef.current = t;
@@ -570,6 +670,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
             canWebGoForward: payload.canGoForward ?? tab.canWebGoForward,
             webBlocked: payload.blocked ?? tab.webBlocked,
             readerActive: payload.readerActive ?? tab.readerActive,
+            audible: payload.audible ?? tab.audible,
+            muted: payload.muted ?? tab.muted,
           };
         })
       );
@@ -583,9 +685,11 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const tab = makeTab(id, 'web', url, undefined, isPrivate);
       tab.webUrl = url;
+      tab.profileId = activeProfileId;
+      tab.lastActiveAt = Date.now();
       setTabs((prev) => [...prev, tab]);
       setActiveTabId(id);
-      bridge.openUrl(id, url, isPrivate);
+      bridge.openUrl(id, url, isPrivate, activeProfileId);
     });
 
     const unsubExit = bridge.onExitWebView(({ tabId }) => {
@@ -669,7 +773,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       unsubExit();
       unsubDl();
     };
-  }, []);
+  }, [activeProfileId]);
 
   const navigate = useCallback(
     (route: RouteId, options?: NavigateOptions) => {
@@ -791,11 +895,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const isPrivate = Boolean(options.isPrivate);
         const tab = makeTab(id, 'web', safe, undefined, isPrivate);
         tab.webUrl = safe;
+        tab.profileId = activeProfileId;
+        tab.lastActiveAt = Date.now();
         tab.history = [{ route: 'web', url: safe, query: safe, webUrl: safe, title: tab.title }];
         tab.webLoading = true;
         setTabs((prev) => [...prev, tab]);
         setActiveTabId(id);
-        bridge.openUrl(id, safe, isPrivate);
+        bridge.openUrl(id, safe, isPrivate, activeProfileId);
         return;
       }
 
@@ -844,9 +950,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ...hPrev.filter((h) => h.url !== safe).slice(0, 29),
         ]);
       }
-      bridge.openUrl(targetTabId, safe, isPrivate);
+      bridge.openUrl(targetTabId, safe, isPrivate, activeProfileId);
     },
-    [activeTab.id, activeTab.isPrivate, navigate]
+    [activeTab.id, activeTab.isPrivate, activeProfileId, navigate]
   );
 
   const goBack = useCallback(() => {
@@ -971,6 +1077,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (lower === 'rustnet://newtab') return navigate('newtab');
       if (lower === 'rustnet://private') return navigate('private', { isPrivate: true });
       if (lower === 'rustnet://tools') return navigate('tools');
+      if (lower === 'rustnet://advanced') return navigate('advanced');
       if (lower === 'rustnet://audit') return navigate('audit');
       if (lower.startsWith('rustnet://reader')) {
         const matched = Object.keys(READER_ARTICLES).find((id) => lower.includes(id));
@@ -1509,12 +1616,271 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [activeTab, auditReport?.sourceTabId, tabs, viewportPreset, openSettingsTab, showToast, t]
   );
 
+  const closeSiteAudit = useCallback(() => {
+    const bridge = getDesktopBridge();
+    bridge?.closeDevTools?.().catch(() => {});
+    const sourceId = auditReport?.sourceTabId;
+    if (sourceId && tabs.some((t) => t.id === sourceId) && sourceId !== activeTabId) {
+      setActiveTabId(sourceId);
+      setTabs((prev) => {
+        const auditTab = prev.find((t) => t.id === activeTabId && t.route === 'audit');
+        if (!auditTab) return prev;
+        return prev.filter((t) => t.id !== auditTab.id);
+      });
+      return;
+    }
+    if (activeTab.route === 'audit') {
+      if (activeTab.historyIndex > 0) {
+        goBack();
+      } else {
+        navigate('newtab');
+      }
+    }
+  }, [activeTab.historyIndex, activeTab.route, activeTabId, auditReport?.sourceTabId, goBack, navigate, tabs]);
+
+  const setAutoSuspendMinutes = useCallback((mins: number) => {
+    const clean = Math.max(0, Math.round(Number(mins) || 0));
+    setAutoSuspendMinutesState(clean);
+    showToast(clean === 0 ? 'Suspensión automática desactivada' : `Suspensión automática: ${clean} min`);
+  }, [showToast]);
+
+  const toggleTabMute = useCallback((tabId: string) => {
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target) return;
+    const nextMuted = !target.muted;
+    getDesktopBridge()?.setTabMuted?.(tabId, nextMuted).catch(() => {});
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, muted: nextMuted } : t)));
+    showToast(nextMuted ? 'Pestaña silenciada' : 'Audio activado');
+  }, [showToast, tabs]);
+
+  const suspendTab = useCallback((tabId: string) => {
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target || target.route !== 'web' || target.suspended) return;
+    getDesktopBridge()?.suspendTab?.(tabId).catch(() => {});
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, suspended: true, audible: false, webLoading: false } : t)));
+    showToast('Pestaña suspendida para ahorrar RAM');
+  }, [showToast, tabs]);
+
+  const wakeTab = useCallback((tabId: string) => {
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target || !target.suspended) return;
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, suspended: false, lastActiveAt: Date.now() } : t)));
+    if (target.route === 'web' && target.webUrl) {
+      getDesktopBridge()?.openUrl(target.id, target.webUrl, target.isPrivate, target.profileId || activeProfileId);
+    }
+  }, [activeProfileId, tabs]);
+
+  // Background auto-suspend idle web tabs
+  useEffect(() => {
+    if (autoSuspendMinutes <= 0) return;
+    const thresholdMs = autoSuspendMinutes * 60 * 1000;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setTabs((prev) => {
+        let changed = false;
+        const next = prev.map((tab) => {
+          if (
+            tab.id !== activeTabId &&
+            tab.route === 'web' &&
+            !tab.suspended &&
+            !tab.audible &&
+            tab.lastActiveAt &&
+            now - tab.lastActiveAt >= thresholdMs
+          ) {
+            changed = true;
+            getDesktopBridge()?.suspendTab?.(tab.id).catch(() => {});
+            return { ...tab, suspended: true, webLoading: false };
+          }
+          return tab;
+        });
+        return changed ? next : prev;
+      });
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [activeTabId, autoSuspendMinutes]);
+
+  const saveWorkspace = useCallback((name: string, color = '#3B82F6') => {
+    const clean = name.trim();
+    if (!clean) return;
+    const snap: WorkspaceItem = {
+      id: `ws-${Date.now()}`,
+      name: clean,
+      icon: 'workspaces',
+      color,
+      tabs: tabs.map((tab) => ({
+        title: tab.title,
+        url: tab.webUrl || tab.url,
+        route: tab.route,
+        isPrivate: tab.isPrivate,
+      })),
+      createdAt: new Date().toLocaleDateString(),
+    };
+    setWorkspaces((prev) => [snap, ...prev]);
+    showToast(`Workspace "${clean}" guardado (${snap.tabs.length} pestañas)`);
+  }, [showToast, tabs]);
+
+  const restoreWorkspace = useCallback((id: string) => {
+    const ws = workspaces.find((w) => w.id === id);
+    if (!ws || ws.tabs.length === 0) return;
+    const bridge = getDesktopBridge();
+    const created: BrowserTab[] = ws.tabs.map((snap, idx) => {
+      const tid = `tab-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+      const isHttp = /^https?:\/\//i.test(snap.url);
+      if (isHttp && bridge) {
+        const tab = makeTab(tid, 'web', snap.url, undefined, Boolean(snap.isPrivate));
+        tab.title = snap.title || tab.title;
+        tab.webUrl = snap.url;
+        tab.profileId = activeProfileId;
+        tab.lastActiveAt = Date.now();
+        return tab;
+      }
+      const route = (snap.route || 'newtab') as RouteId;
+      const tab = makeTab(tid, route === 'web' ? 'newtab' : route, snap.url, undefined, Boolean(snap.isPrivate));
+      tab.title = snap.title || tab.title;
+      return tab;
+    });
+    setTabs((prev) => [...prev, ...created]);
+    const first = created[0];
+    setActiveTabId(first.id);
+    if (bridge && first.route === 'web' && first.webUrl) {
+      bridge.openUrl(first.id, first.webUrl, first.isPrivate, activeProfileId);
+    }
+    showToast(`Workspace "${ws.name}" restaurado`);
+  }, [activeProfileId, showToast, workspaces]);
+
+  const deleteWorkspace = useCallback((id: string) => {
+    setWorkspaces((prev) => prev.filter((w) => w.id !== id));
+  }, []);
+
+  const createProfile = useCallback((name: string, color = '#10B981') => {
+    const clean = name.trim();
+    if (!clean) return;
+    const id = `p-${Date.now().toString(36)}`;
+    setProfiles((prev) => [...prev, { id, name: clean, color, icon: 'account_circle' }]);
+    showToast(`Perfil "${clean}" creado`);
+  }, [showToast]);
+
+  const switchProfile = useCallback((id: string) => {
+    const found = profiles.find((p) => p.id === id);
+    if (!found) return;
+    setActiveProfileId(id);
+    showToast(`Perfil activo: ${found.name} (las nuevas pestañas usarán sesión aislada)`);
+  }, [profiles, showToast]);
+
+  const deleteProfile = useCallback((id: string) => {
+    if (id === 'default') return;
+    setProfiles((prev) => prev.filter((p) => p.id !== id));
+    if (activeProfileId === id) setActiveProfileId('default');
+  }, [activeProfileId]);
+
+  const toggleSplitView = useCallback((initialUrl?: string) => {
+    setSplitView((prev) => {
+      const nextEnabled = !prev.enabled;
+      const nextUrl = initialUrl ? (normalizeExternalUrl(initialUrl) || prev.url) : prev.url;
+      getDesktopBridge()?.setSplitView?.({ enabled: nextEnabled, url: nextUrl, ratio: prev.ratio }).catch(() => {});
+      return { ...prev, enabled: nextEnabled, url: nextUrl };
+    });
+  }, []);
+
+  const setSplitViewUrl = useCallback((rawUrl: string) => {
+    const safe = normalizeExternalUrl(rawUrl);
+    if (!safe) return;
+    setSplitView((prev) => {
+      getDesktopBridge()?.setSplitView?.({ enabled: prev.enabled, url: safe, ratio: prev.ratio }).catch(() => {});
+      return { ...prev, url: safe };
+    });
+  }, []);
+
+  const setSplitViewRatio = useCallback((ratio: number) => {
+    const clamped = Math.min(0.75, Math.max(0.25, ratio));
+    setSplitView((prev) => {
+      getDesktopBridge()?.setSplitView?.({ enabled: prev.enabled, ratio: clamped }).catch(() => {});
+      return { ...prev, ratio: clamped };
+    });
+  }, []);
+
+  const toggleDevTools = useCallback(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.toggleDevTools) {
+      showToast('DevTools solo está disponible en la app de escritorio');
+      return;
+    }
+    bridge.toggleDevTools().then((res) => {
+      if (res?.ok) showToast(res.opened ? 'DevTools abierto (F12 para cerrar)' : 'DevTools cerrado');
+    }).catch(() => {});
+  }, [showToast]);
+
+  const closeDevTools = useCallback(() => {
+    getDesktopBridge()?.closeDevTools?.().then((res) => {
+      if (res?.closed) showToast('DevTools cerrado');
+    }).catch(() => {});
+  }, [showToast]);
+
+  const triggerPip = useCallback((tabId?: string) => {
+    const id = tabId || activeTabId;
+    const bridge = getDesktopBridge();
+    if (!bridge?.togglePip) {
+      showToast('Picture-in-Picture disponible en la app de escritorio');
+      return;
+    }
+    bridge.togglePip(id).then((res) => {
+      if (res?.ok) showToast(res.active ? 'Video en ventana flotante (PiP)' : 'PiP cerrado');
+      else showToast(res?.error || 'No se encontró un video activo');
+    }).catch(() => {});
+  }, [activeTabId, showToast]);
+
+  const captureScreenshot = useCallback((tabId?: string) => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.captureScreenshot) {
+      showToast('Captura PNG disponible en la app de escritorio');
+      return;
+    }
+    bridge.captureScreenshot(tabId || activeTabId).then((res) => {
+      if (res?.ok) showToast(`Captura guardada: ${res.filePath?.split(/[\\/]/).pop() || 'PNG'}`);
+      else if (!res?.canceled && res?.error) showToast(res.error);
+    }).catch(() => {});
+  }, [activeTabId, showToast]);
+
+  const exportPdf = useCallback((tabId?: string) => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.exportPdf) {
+      window.print();
+      return;
+    }
+    bridge.exportPdf(tabId || activeTabId).then((res) => {
+      if (res?.ok) showToast(`PDF guardado: ${res.filePath?.split(/[\\/]/).pop() || 'PDF'}`);
+      else if (!res?.canceled && res?.error) showToast(res.error);
+    }).catch(() => {});
+  }, [activeTabId, showToast]);
+
+  const clearCurrentSiteData = useCallback(async (tabId?: string) => {
+    const id = tabId || activeTabId;
+    const targetTab = tabs.find((t) => t.id === id) || activeTab;
+    const url = targetTab.webUrl || targetTab.url;
+    const bridge = getDesktopBridge();
+    if (!bridge?.clearSiteData) {
+      showToast('Limpieza de sitio individual disponible en escritorio');
+      return;
+    }
+    const res = await bridge.clearSiteData(id, url);
+    if (res?.ok) showToast(`Cookies y caché borrados para ${res.origin || 'este sitio'}`);
+    else showToast(res?.error || 'No se pudo limpiar este sitio');
+  }, [activeTab, activeTabId, showToast, tabs]);
+
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge?.onContextAction) return;
     return bridge.onContextAction((payload) => {
       if (payload.action === 'toast' && payload.message) {
         showToast(payload.message);
+        return;
+      }
+      if (payload.action === 'command-palette') {
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (payload.action === 'split-url' && payload.url) {
+        setSplitView((prev) => ({ ...prev, url: payload.url || prev.url }));
         return;
       }
       if (payload.action === 'audit') {
@@ -1640,7 +2006,34 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         auditReport,
         auditRunning,
         runSiteAudit,
+        closeSiteAudit,
         omniboxFocusNonce,
+        workspaces,
+        saveWorkspace,
+        restoreWorkspace,
+        deleteWorkspace,
+        profiles,
+        activeProfileId,
+        createProfile,
+        switchProfile,
+        deleteProfile,
+        splitView,
+        toggleSplitView,
+        setSplitViewUrl,
+        setSplitViewRatio,
+        commandPaletteOpen,
+        setCommandPaletteOpen,
+        autoSuspendMinutes,
+        setAutoSuspendMinutes,
+        toggleTabMute,
+        suspendTab,
+        wakeTab,
+        toggleDevTools,
+        closeDevTools,
+        triggerPip,
+        captureScreenshot,
+        exportPdf,
+        clearCurrentSiteData,
       }}
     >
       {children}

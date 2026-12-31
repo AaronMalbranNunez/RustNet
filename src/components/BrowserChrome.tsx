@@ -45,6 +45,11 @@ export const BrowserChrome: React.FC = () => {
     downloadsIndicatorVisible,
     turboDownloadsEnabled,
     omniboxFocusNonce,
+    setCommandPaletteOpen,
+    splitView,
+    toggleSplitView,
+    toggleTabMute,
+    triggerPip,
   } = useBrowser();
 
   const isBlankTab =
@@ -464,7 +469,7 @@ export const BrowserChrome: React.FC = () => {
                       isActive
                         ? `bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface ${activeBorder} shadow-sm`
                         : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/50 dark:hover:bg-dark-surface-container/40'
-                    }`}
+                    } ${tab.suspended ? 'opacity-60' : ''}`}
                   >
                     <span
                       className={`material-symbols-outlined text-[15px] shrink-0 ${
@@ -476,9 +481,29 @@ export const BrowserChrome: React.FC = () => {
                       }`}
                       aria-hidden="true"
                     >
-                      {tab.icon}
+                      {tab.suspended ? 'bedtime' : tab.icon}
                     </span>
                     <span className="text-[12px] font-medium truncate flex-1 min-w-0">{tab.title}</span>
+                    {(tab.audible || tab.muted) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleTabMute(tab.id);
+                        }}
+                        aria-label={tab.muted ? (isEs ? 'Activar sonido' : 'Unmute tab') : (isEs ? 'Silenciar pestaña' : 'Mute tab')}
+                        title={tab.muted ? (isEs ? 'Activar sonido' : 'Unmute tab') : (isEs ? 'Silenciar pestaña' : 'Mute tab')}
+                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          tab.muted
+                            ? 'text-red-500 hover:bg-red-500/15'
+                            : 'text-light-primary dark:text-electric-blue hover:bg-light-primary/15 dark:hover:bg-electric-blue/15'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                          {tab.muted ? 'volume_off' : 'volume_up'}
+                        </span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -677,6 +702,52 @@ export const BrowserChrome: React.FC = () => {
 
           {/* Compact Right Controls (quiet, balanced, no visual clutter) */}
           <div className="flex items-center gap-1 shrink-0">
+            {/* Split View toggle */}
+            <button
+              type="button"
+              onClick={() => toggleSplitView()}
+              aria-label={isEs ? 'Vista dividida' : 'Split View'}
+              aria-pressed={splitView.enabled}
+              title={isEs ? 'Vista dividida (2 páginas)' : 'Split View (2 pages)'}
+              className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                splitView.enabled
+                  ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">splitscreen</span>
+            </button>
+
+            {/* Picture-in-Picture (web tabs) */}
+            {activeTab.route === 'web' && (
+              <button
+                type="button"
+                onClick={() => triggerPip(activeTab.id)}
+                aria-label="Picture-in-Picture"
+                title={isEs ? 'Video flotante (PiP)' : 'Picture-in-Picture (PiP)'}
+                className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">picture_in_picture_alt</span>
+              </button>
+            )}
+
+            {/* Quick Command Palette (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => {
+                setSafetyOpen(false);
+                setShieldsOpen(false);
+                setDownloadsOpen(false);
+                setMobileMenuOpen(false);
+                setCommandPaletteOpen(true);
+              }}
+              aria-label={isEs ? 'Paleta de comandos (Ctrl+K)' : 'Command Palette (Ctrl+K)'}
+              title={isEs ? 'Paleta de comandos (Ctrl+K)' : 'Command Palette (Ctrl+K)'}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">terminal</span>
+            </button>
+
             {/* Site Analyzer (icon-only, clean tooltip) */}
             <button
               type="button"

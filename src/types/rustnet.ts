@@ -9,6 +9,7 @@ export type RouteId =
   | 'videos'
   | 'reader'
   | 'tools'
+  | 'advanced'
   | 'audit'
   | 'settings-privacy'
   | 'settings-account'
@@ -44,6 +45,11 @@ export interface BrowserTab {
   canWebGoBack?: boolean;
   canWebGoForward?: boolean;
   readerActive?: boolean;
+  audible?: boolean;
+  muted?: boolean;
+  suspended?: boolean;
+  profileId?: string;
+  lastActiveAt?: number;
 }
 
 export interface BangItem {

@@ -5,12 +5,15 @@
 
 import React, { useState } from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
+import { CommandPalette } from './components/CommandPalette';
 import { ContextMenu } from './components/ContextMenu';
 import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SplitViewPane } from './components/SplitViewPane';
 import { TabSwitcherOverlay } from './components/TabSwitcherOverlay';
 import { BrowserProvider, useBrowser } from './context/BrowserContext';
 import { AccountImportView } from './views/AccountImportView';
+import { AdvancedToolsView } from './views/AdvancedToolsView';
 import { BangsView } from './views/BangsView';
 import { BookmarksView } from './views/BookmarksView';
 import { DownloadsHistoryView } from './views/DownloadsHistoryView';
@@ -27,7 +30,7 @@ import { SiteAuditView } from './views/SiteAuditView';
 import { VideoSearchView } from './views/VideoSearchView';
 
 const BrowserViewport: React.FC = () => {
-  const { activeTab, toast, reloadPulse, toggleReaderMode, viewportPreset, t } = useBrowser();
+  const { activeTab, toast, reloadPulse, toggleReaderMode, viewportPreset, splitView, t } = useBrowser();
   const [readerScale, setReaderScale] = useState(1);
   const inlineReaderOn = Boolean(activeTab.readerActive && activeTab.route !== 'web' && activeTab.route !== 'reader');
   const previewSimWidth = viewportPreset !== 'auto' && activeTab.route !== 'web' && activeTab.route !== 'audit' ? viewportPreset : undefined;
@@ -50,6 +53,8 @@ const BrowserViewport: React.FC = () => {
         return <ReaderModeView />;
       case 'tools':
         return <PowerToolsView />;
+      case 'advanced':
+        return <AdvancedToolsView />;
       case 'audit':
         return <SiteAuditView />;
       case 'settings-privacy':
@@ -122,12 +127,15 @@ const BrowserViewport: React.FC = () => {
         style={{
           ...(inlineReaderOn ? { zoom: readerScale } : {}),
           ...(previewSimWidth ? { maxWidth: `${previewSimWidth}px`, width: '100%' } : {}),
+          ...(splitView.enabled && !previewSimWidth ? { width: `calc(${Math.round(splitView.ratio * 100)}% - 2px)` } : {}),
         }}
       >
         {renderView()}
       </main>
 
-      {/* Firefox-style Tab Grid Switcher, Mobile Menu & Context Menu */}
+      {/* Side-by-side Split View pane, Command Palette, Tab Grid Switcher, Mobile Menu & Context Menu */}
+      <SplitViewPane />
+      <CommandPalette />
       <TabSwitcherOverlay />
       <MobileMenuSheet />
       <ContextMenu />

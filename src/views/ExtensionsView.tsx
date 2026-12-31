@@ -1,16 +1,48 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
 import { STORE_EXTENSIONS } from '../data/seedData';
+import type { UnpackedExtensionInfo } from '../types/powerTools';
 import type { ExtensionItem } from '../types/rustnet';
+import { getDesktopBridge } from '../utils/desktopBridge';
 
 export const ExtensionsView: React.FC = () => {
-  const { extensions, toggleExtension, devMode, setDevMode, installExtension, t } = useBrowser();
+  const { extensions, toggleExtension, devMode, setDevMode, installExtension, showToast, t } = useBrowser();
   const [search, setSearch] = useState('');
   const [storeOpen, setStoreOpen] = useState(false);
   const [permModalExt, setPermModalExt] = useState<ExtensionItem | null>(null);
+  const [unpacked, setUnpacked] = useState<UnpackedExtensionInfo[]>([]);
+
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.getUnpackedExtensions) return;
+    bridge.getUnpackedExtensions().then((list) => setUnpacked(list || [])).catch(() => {});
+  }, []);
+
+  const handleLoadUnpacked = async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.pickUnpackedExtension) {
+      showToast('Cargar extensiones descomprimidas requiere la app de escritorio RustNet');
+      return;
+    }
+    const res = await bridge.pickUnpackedExtension();
+    if (res?.ok && res.extension) {
+      setUnpacked((prev) => [...prev.filter((e) => e.id !== res.extension!.id), res.extension!]);
+      showToast(`Extensión cargada: ${res.extension.name}`);
+    } else if (!res?.canceled && res?.error) {
+      showToast(res.error);
+    }
+  };
+
+  const handleRemoveUnpacked = async (id: string) => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.removeUnpackedExtension) return;
+    await bridge.removeUnpackedExtension(id);
+    setUnpacked((prev) => prev.filter((e) => e.id !== id));
+    showToast('Extensión eliminada');
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -44,6 +76,14 @@ export const ExtensionsView: React.FC = () => {
           </div>
           <button
             type="button"
+            onClick={handleLoadUnpacked}
+            className="h-9 px-3.5 rounded-lg border border-light-outline-variant/70 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">folder_open</span>
+            <span>Cargar descomprimida</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setStoreOpen(true)}
             className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
           >
@@ -66,6 +106,28 @@ export const ExtensionsView: React.FC = () => {
           className="w-full h-10 pl-10 pr-4 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
         />
       </div>
+
+      {/* Real Unpacked Chromium Extensions */}
+      {unpacked.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface">
+            Extensiones Chromium cargadas ({unpacked.length})
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {unpacked.map((ext) => (
+              <div key={ext.id} className="p-4 rounded-xl border border-light-shield-green-border/60 dark:border-shield-green-border/60 bg-light-shield-green-bg/30 dark:bg-shield-green-bg/20 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[14px] font-semibold truncate">{ext.name} <span className="text-[11px] font-mono opacity-70">v{ext.version}</span></div>
+                  <div className="text-[11px] font-mono opacity-70 truncate">{ext.path}</div>
+                </div>
+                <button type="button" onClick={() => handleRemoveUnpacked(ext.id)} className="text-[12px] font-semibold text-red-500 hover:underline shrink-0 cursor-pointer">
+                  Quitar
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 2-Column Extension Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

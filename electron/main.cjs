@@ -8,10 +8,18 @@ const { spawn, execFileSync } = require('child_process');
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 app.commandLine.appendSwitch('enable-features', 'VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const DRM_STREAMING_HOST_RE = /(^|\.)(primevideo\.com|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|hulu\.com|tv\.apple\.com)$/i;
+const DRM_STREAMING_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|disneyplus\.com|netflix\.com|max\.com|hbomax\.com|starplus\.com|paramountplus\.com|hulu\.com|tv\.apple\.com)$/i;
 const hasWidevineComponents = Boolean(components && typeof components.whenReady === 'function');
 const notifiedDrmHosts = new Set();
+const drmStatus = {
+  hasWidevine: hasWidevineComponents,
+  ready: false,
+  statusText: hasWidevineComponents ? 'Cargando componentes Widevine...' : 'No incluido en este ejecutable (requiere build castLabs ECS + firma EVS)',
+  electronVersion: process.versions.electron || '',
+  error: '',
+};
 
 function isDrmStreamingUrl(rawUrl) {
   try {
@@ -452,17 +460,25 @@ const {
   isYouTubeHost,
   isSameSite,
   shouldBlockRequest,
+  evaluateRequest,
+  setCustomRules,
   shouldBlockPopup,
   loadCachedBlocklist,
   syncRemoteBlocklist,
 } = require('./adblock-engine.cjs');
 const { getAuditScript, getOverflowCheckScript } = require('./audit-engine.cjs');
+const { PowerToolsStore } = require('./power-tools.cjs');
 
 const CHROME_HEIGHT = 84; // Matches BrowserChrome height (38px tab strip + 46px toolbar)
 
 let globalSiteSafetyEnabled = true;
 let globalTurboDownloadsEnabled = true;
 const bypassTurboUrls = new Set();
+/** @type {PowerToolsStore | null} */
+let powerTools = null;
+/** @type {WebContentsView | null} */
+let splitView = null;
+let splitState = { enabled: false, url: 'about:blank', ratio: 0.5 };
 
 async function applyTabAdShield(entry) {
   const wc = entry?.view?.webContents;
@@ -484,34 +500,55 @@ async function applyTabAdShield(entry) {
       await wc.removeInsertedCSS(entry.ytCssKey).catch(() => {});
       entry.ytCssKey = null;
     }
-    return;
+  } else if (isHttp) {
+    if (!entry.globalCssKey && !entry.insertingCss) {
+      entry.insertingCss = true;
+      try {
+        entry.globalCssKey = await wc.insertCSS(GLOBAL_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+        if (isYouTubeHost(currentUrl) && !entry.ytCssKey) {
+          entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+        }
+      } finally {
+        entry.insertingCss = false;
+      }
+    } else if (isYouTubeHost(currentUrl) && !entry.ytCssKey && !entry.insertingCss) {
+      entry.insertingCss = true;
+      try {
+        entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+      } finally {
+        entry.insertingCss = false;
+      }
+    }
   }
 
-  if (!isHttp) return;
-
-  if (!entry.globalCssKey && !entry.insertingCss) {
-    entry.insertingCss = true;
+  // Apply custom CSS, forced dark mode, and user scripts regardless of adblock toggle
+  if (powerTools && isHttp) {
     try {
-      entry.globalCssKey = await wc.insertCSS(GLOBAL_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
-      if (isYouTubeHost(currentUrl) && !entry.ytCssKey) {
-        entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
+      const { css, js } = powerTools.getScriptsAndCssForUrl(currentUrl);
+      if (entry.customCssKey && entry.customCssText !== css) {
+        await wc.removeInsertedCSS(entry.customCssKey).catch(() => {});
+        entry.customCssKey = null;
+        entry.customCssText = '';
       }
-    } finally {
-      entry.insertingCss = false;
-    }
-  } else if (isYouTubeHost(currentUrl) && !entry.ytCssKey && !entry.insertingCss) {
-    entry.insertingCss = true;
-    try {
-      entry.ytCssKey = await wc.insertCSS(YOUTUBE_AD_CSS, { cssOrigin: 'user' }).catch(() => null);
-    } finally {
-      entry.insertingCss = false;
-    }
+      if (css && !entry.customCssKey) {
+        entry.customCssKey = await wc.insertCSS(css, { cssOrigin: 'user' }).catch(() => null);
+        entry.customCssText = css;
+      }
+      if (js && entry.lastJsUrl !== currentUrl) {
+        entry.lastJsUrl = currentUrl;
+        wc.executeJavaScript(js, true).catch(() => {});
+      }
+    } catch {}
+  } else if (entry.customCssKey) {
+    await wc.removeInsertedCSS(entry.customCssKey).catch(() => {});
+    entry.customCssKey = null;
+    entry.customCssText = '';
   }
 }
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, blocked: number, shieldsEnabled: boolean, url: string, readerActive: boolean, globalCssKey: string | null, ytCssKey: string | null, insertingCss: boolean }>} */
+/** @type {Map<string, { view: WebContentsView, isPrivate: boolean, profileId: string, blocked: number, shieldsEnabled: boolean, url: string, readerActive: boolean, globalCssKey: string | null, ytCssKey: string | null, customCssKey: string | null, customCssText: string, lastJsUrl: string, insertingCss: boolean }>} */
 const tabViews = new Map();
 let activeTabId = null;
 let overlayOpen = false;
@@ -522,6 +559,93 @@ const wiredSessions = new WeakSet();
 const activeDownloadItems = new Map();
 const downloadSavePaths = new Map();
 let activeProxyConfig = { enabled: false, protocol: 'socks5', host: '127.0.0.1', port: 1080 };
+
+function getPartitionForProfile(profileId) {
+  const clean = String(profileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '') || 'default';
+  return clean === 'default' ? 'persist:rustnet-main' : `persist:rustnet-profile-${clean}`;
+}
+
+function getAllActiveSessions() {
+  const sessions = new Set([session.fromPartition('persist:rustnet-main')]);
+  for (const entry of tabViews.values()) {
+    if (!entry.view.webContents.isDestroyed()) {
+      sessions.add(entry.view.webContents.session);
+    }
+  }
+  if (splitView && !splitView.webContents.isDestroyed()) {
+    sessions.add(splitView.webContents.session);
+  }
+  return sessions;
+}
+
+function toggleDevToolsSmart(preferredWc) {
+  const winWc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  const activeEntry = activeTabId ? tabViews.get(activeTabId) : null;
+  const tabWc = activeEntry && !activeEntry.view.webContents.isDestroyed() ? activeEntry.view.webContents : null;
+
+  const anyOpen =
+    (tabWc && tabWc.isDevToolsOpened()) ||
+    (winWc && winWc.isDevToolsOpened()) ||
+    (splitView && !splitView.webContents.isDestroyed() && splitView.webContents.isDevToolsOpened());
+
+  if (anyOpen) {
+    if (tabWc && tabWc.isDevToolsOpened()) tabWc.closeDevTools();
+    if (winWc && winWc.isDevToolsOpened()) winWc.closeDevTools();
+    if (splitView && !splitView.webContents.isDestroyed() && splitView.webContents.isDevToolsOpened()) {
+      splitView.webContents.closeDevTools();
+    }
+    return false;
+  }
+
+  const target = preferredWc && !preferredWc.isDestroyed() ? preferredWc : (currentViewVisible && tabWc ? tabWc : winWc);
+  if (target) {
+    target.openDevTools({ mode: 'detach' });
+    return true;
+  }
+  return false;
+}
+
+function closeAllDevTools() {
+  let closedAny = false;
+  const winWc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
+  if (winWc && winWc.isDevToolsOpened()) {
+    winWc.closeDevTools();
+    closedAny = true;
+  }
+  for (const entry of tabViews.values()) {
+    if (!entry.view.webContents.isDestroyed() && entry.view.webContents.isDevToolsOpened()) {
+      entry.view.webContents.closeDevTools();
+      closedAny = true;
+    }
+  }
+  if (splitView && !splitView.webContents.isDestroyed() && splitView.webContents.isDevToolsOpened()) {
+    splitView.webContents.closeDevTools();
+    closedAny = true;
+  }
+  return closedAny;
+}
+
+function attachShortcuts(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = String(input.key || '').toLowerCase();
+    const isMod = Boolean(input.control || input.meta);
+    if (key === 'f12' || (isMod && input.shift && key === 'i') || (isMod && input.alt && key === 'i')) {
+      event.preventDefault();
+      toggleDevToolsSmart(wc);
+      return;
+    }
+    if (isMod && !input.shift && !input.alt && key === 'k') {
+      event.preventDefault();
+      sendToRenderer('rustnet:context-action', { action: 'command-palette' });
+      return;
+    }
+    if (key === 'escape' && htmlFullscreenTabId) {
+      exitHtmlFullscreen(htmlFullscreenTabId);
+    }
+  });
+}
 
 function sanitizeProxyHost(raw) {
   return String(raw || '')
@@ -732,13 +856,18 @@ function wireSessionShields(targetSession, isPrivate) {
     });
   }
 
-  // Forward saved Referer header on downloads and sanitize Client Hints / UA so Google Search never flags Electron
+  // Forward saved Referer header on downloads, apply per-site UA/headers, and sanitize Client Hints / UA
   targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const requestHeaders = { ...details.requestHeaders };
     const chromeVer = process.versions.chrome || '130.0.0.0';
     const chromeMajor = chromeVer.split('.')[0] || '130';
     const cleanChUa = `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not?A_Brand";v="99"`;
     const cleanChFull = `"Chromium";v="${chromeVer}", "Google Chrome";v="${chromeVer}", "Not?A_Brand";v="99.0.0.0"`;
+
+    const { id: ownerId, entry: ownerEntry } = findTabByWebContentsId(details.webContentsId);
+    const contextUrl = ownerEntry?.url || details.referrer || details.url;
+    const customUa = powerTools ? powerTools.resolveUserAgentForUrl(contextUrl) : '';
+    const customHeaders = powerTools ? powerTools.getCustomHeadersForUrl(contextUrl) : [];
 
     for (const key of Object.keys(requestHeaders)) {
       const lower = key.toLowerCase();
@@ -747,12 +876,25 @@ function wireSessionShields(targetSession, isPrivate) {
         requestHeaders[key] = cleanChUa;
       } else if (lower === 'sec-ch-ua-full-version-list' && /electron|rustnet/i.test(val)) {
         requestHeaders[key] = cleanChFull;
-      } else if (lower === 'user-agent' && (/electron\//i.test(val) || /rustnet-browser\//i.test(val))) {
-        requestHeaders[key] = val
-          .replace(/\sElectron\/[^\s]+/gi, '')
-          .replace(/\srustnet-browser\/[^\s]+/gi, '')
-          .replace(/\s{2,}/g, ' ')
-          .trim();
+      } else if (lower === 'user-agent') {
+        if (customUa) {
+          requestHeaders[key] = customUa;
+        } else if (/electron\//i.test(val) || /rustnet-browser\//i.test(val)) {
+          requestHeaders[key] = val
+            .replace(/\sElectron\/[^\s]+/gi, '')
+            .replace(/\srustnet-browser\/[^\s]+/gi, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+        }
+      }
+    }
+
+    if (customUa && !Object.keys(requestHeaders).some((k) => k.toLowerCase() === 'user-agent')) {
+      requestHeaders['User-Agent'] = customUa;
+    }
+    for (const h of customHeaders) {
+      if (h.name && h.value !== undefined) {
+        requestHeaders[String(h.name).trim()] = String(h.value);
       }
     }
 
@@ -763,6 +905,11 @@ function wireSessionShields(targetSession, isPrivate) {
         requestHeaders.Origin = new URL(savedReferer).origin;
       } catch {}
     }
+
+    if (powerTools && ownerId) {
+      powerTools.updateNetworkRequestHeaders(ownerId, details.id, requestHeaders);
+    }
+
     callback({ requestHeaders });
   });
 
@@ -770,15 +917,24 @@ function wireSessionShields(targetSession, isPrivate) {
   targetSession.webRequest.onBeforeRequest((details, callback) => {
     const { id: ownerId, entry: ownerEntry } = findTabByWebContentsId(details.webContentsId);
 
-    if (shouldBlockRequest(details)) {
-      if (!ownerEntry || ownerEntry.shieldsEnabled) {
-        if (ownerEntry && ownerId) {
-          ownerEntry.blocked += 1;
-          sendToRenderer('rustnet:blocked-count', { tabId: ownerId, count: ownerEntry.blocked });
-        }
-        callback({ cancel: true });
-        return;
+    const evalRes = typeof evaluateRequest === 'function'
+      ? evaluateRequest(details)
+      : { blocked: shouldBlockRequest(details), rule: 'shield' };
+
+    if (evalRes.blocked && (!ownerEntry || ownerEntry.shieldsEnabled)) {
+      if (ownerEntry && ownerId) {
+        ownerEntry.blocked += 1;
+        sendToRenderer('rustnet:blocked-count', { tabId: ownerId, count: ownerEntry.blocked });
       }
+      if (powerTools && ownerId) {
+        powerTools.recordNetworkStart(ownerId, details, true, evalRes.rule);
+      }
+      callback({ cancel: true });
+      return;
+    }
+
+    if (powerTools && ownerId) {
+      powerTools.recordNetworkStart(ownerId, details, false, evalRes.rule);
     }
 
     // Sniff video/stream requests immediately (catches cached media, extensionless resourceType==='media', and SW YouTube streams)
@@ -802,9 +958,14 @@ function wireSessionShields(targetSession, isPrivate) {
     callback({ cancel: false });
   });
 
-  // Enrich video detections from HTTP response headers (handles disguised octet-stream, 206 Partial Content, HLS text/plain, YouTube SABR)
+  // Enrich video detections & network monitor from HTTP response headers
   targetSession.webRequest.onHeadersReceived((details, callback) => {
     try {
+      const { id: netOwnerId } = findTabByWebContentsId(details.webContentsId);
+      if (powerTools && netOwnerId) {
+        powerTools.updateNetworkResponse(netOwnerId, details, false);
+      }
+
       const headers = details.responseHeaders || {};
       const getHeader = (name) => {
         const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
@@ -849,6 +1010,20 @@ function wireSessionShields(targetSession, isPrivate) {
       // ignore malformed headers
     }
     callback({ cancel: false });
+  });
+
+  targetSession.webRequest.onCompleted((details) => {
+    const { id: netOwnerId } = findTabByWebContentsId(details.webContentsId);
+    if (powerTools && netOwnerId) {
+      powerTools.updateNetworkResponse(netOwnerId, details, false);
+    }
+  });
+
+  targetSession.webRequest.onErrorOccurred((details) => {
+    const { id: netOwnerId } = findTabByWebContentsId(details.webContentsId);
+    if (powerTools && netOwnerId) {
+      powerTools.updateNetworkResponse(netOwnerId, details, true);
+    }
   });
 
   // Expose helpers to register Referer and desired filename before calling downloadURL
@@ -1031,8 +1206,10 @@ function wireSessionShields(targetSession, isPrivate) {
   });
 
   if (isPrivate) {
-    // Do not persist cookies or site data for private sessions
-    targetSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // Allow DRM Widevine key system even in private tabs, while denying tracking/device permissions
+    targetSession.setPermissionRequestHandler((_wc, permission, cb) => {
+      cb(permission === 'mediaKeySystem');
+    });
   } else {
     targetSession.setPermissionRequestHandler((_wc, permission, cb) => {
       if (permission === 'notifications' || permission === 'midiSysex' || permission === 'openExternal') {
@@ -1070,28 +1247,45 @@ function layoutActiveView() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const [winWidth, winHeight] = mainWindow.getContentSize();
   const inVideoFullscreen = Boolean(htmlFullscreenTabId && htmlFullscreenTabId === activeTabId && currentViewVisible);
-  const targetWidth = inVideoFullscreen
-    ? Math.max(0, winWidth)
-    : viewportWidth
-    ? Math.min(viewportWidth, Math.max(320, winWidth))
-    : Math.max(0, winWidth);
-  const offsetX = inVideoFullscreen
-    ? 0
-    : viewportWidth
-    ? Math.max(0, Math.floor((winWidth - targetWidth) / 2))
-    : 0;
   const topOffset = inVideoFullscreen ? 0 : CHROME_HEIGHT;
-  const bounds = {
-    x: offsetX,
-    y: topOffset,
-    width: targetWidth,
-    height: Math.max(0, winHeight - topOffset),
-  };
+  const fullHeight = Math.max(0, winHeight - topOffset);
+
+  const showSplit = Boolean(splitState.enabled && currentViewVisible && !overlayOpen && !inVideoFullscreen && splitView);
+  const ratio = Math.min(0.75, Math.max(0.25, Number(splitState.ratio) || 0.5));
+  const dividerGap = 4;
+  const splitTopBar = 36;
+
+  let mainBounds;
+  if (showSplit) {
+    const leftWidth = Math.max(280, Math.floor((winWidth - dividerGap) * ratio));
+    const rightWidth = Math.max(280, winWidth - leftWidth - dividerGap);
+    mainBounds = { x: 0, y: topOffset, width: leftWidth, height: fullHeight };
+    splitView.setBounds({
+      x: leftWidth + dividerGap,
+      y: topOffset + splitTopBar,
+      width: rightWidth,
+      height: Math.max(0, fullHeight - splitTopBar),
+    });
+    splitView.setVisible(true);
+  } else {
+    const targetWidth = inVideoFullscreen
+      ? Math.max(0, winWidth)
+      : viewportWidth
+      ? Math.min(viewportWidth, Math.max(320, winWidth))
+      : Math.max(0, winWidth);
+    const offsetX = inVideoFullscreen
+      ? 0
+      : viewportWidth
+      ? Math.max(0, Math.floor((winWidth - targetWidth) / 2))
+      : 0;
+    mainBounds = { x: offsetX, y: topOffset, width: targetWidth, height: fullHeight };
+    if (splitView) splitView.setVisible(false);
+  }
 
   for (const [id, entry] of tabViews.entries()) {
     const shouldShow = id === activeTabId && currentViewVisible && (!overlayOpen || inVideoFullscreen);
     if (shouldShow) {
-      entry.view.setBounds(bounds);
+      entry.view.setBounds(mainBounds);
       entry.view.setVisible(true);
     } else {
       entry.view.setVisible(false);
@@ -1099,15 +1293,53 @@ function layoutActiveView() {
   }
 }
 
-function getOrCreateTabView(tabId, isPrivate) {
+function getOrCreateSplitView() {
+  if (splitView && !splitView.webContents.isDestroyed()) return splitView;
+  const targetSession = session.fromPartition('persist:rustnet-main');
+  wireSessionShields(targetSession, false);
+  splitView = new WebContentsView({
+    webPreferences: {
+      session: targetSession,
+      preload: path.join(__dirname, 'content-shield.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      safeDialogs: true,
+    },
+  });
+  const cleanUA = splitView.webContents
+    .getUserAgent()
+    .replace(/\sElectron\/[^\s]+/gi, '')
+    .replace(/\srustnet-browser\/[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  splitView.webContents.setUserAgent(cleanUA);
+  attachShortcuts(splitView.webContents);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.contentView.addChildView(splitView);
+  }
+  splitView.setVisible(false);
+  splitView.webContents.on('did-navigate', (_ev, url) => {
+    splitState.url = url;
+    sendToRenderer('rustnet:context-action', { action: 'split-url', url });
+  });
+  splitView.webContents.on('did-navigate-in-page', (_ev, url) => {
+    splitState.url = url;
+    sendToRenderer('rustnet:context-action', { action: 'split-url', url });
+  });
+  return splitView;
+}
+
+function getOrCreateTabView(tabId, isPrivate, profileId = 'default') {
   const existing = tabViews.get(tabId);
   if (existing && !existing.view.webContents.isDestroyed()) {
     return existing;
   }
 
+  const cleanProfile = String(profileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '') || 'default';
   const targetSession = isPrivate
     ? session.fromPartition(`rustnet-private-${tabId}`)
-    : session.fromPartition('persist:rustnet-main');
+    : session.fromPartition(getPartitionForProfile(cleanProfile));
 
   wireSessionShields(targetSession, isPrivate);
   if (activeProxyConfig.enabled) {
@@ -1137,12 +1369,16 @@ function getOrCreateTabView(tabId, isPrivate) {
   const entry = {
     view,
     isPrivate,
+    profileId: cleanProfile,
     blocked: 0,
     shieldsEnabled: true,
     url: '',
     readerActive: false,
     globalCssKey: null,
     ytCssKey: null,
+    customCssKey: null,
+    customCssText: '',
+    lastJsUrl: '',
     insertingCss: false,
     detectedMedia: new Map(),
   };
@@ -1227,6 +1463,13 @@ function getOrCreateTabView(tabId, isPrivate) {
   wc.on('page-title-updated', (_event, title) => {
     sendToRenderer('rustnet:tab-updated', { tabId, title });
   });
+  wc.on('media-started-playing', () => {
+    sendToRenderer('rustnet:tab-updated', { tabId, audible: true });
+  });
+  wc.on('media-paused', () => {
+    sendToRenderer('rustnet:tab-updated', { tabId, audible: false });
+  });
+  attachShortcuts(wc);
 
   // True edge-to-edge HTML5 / YouTube video fullscreen (hides top bar completely)
   wc.on('enter-html-full-screen', () => {
@@ -1412,11 +1655,15 @@ function getOrCreateTabView(tabId, isPrivate) {
         click: () => sendToRenderer('rustnet:context-action', { action: 'audit', tabId }),
       },
       {
-        label: isEs ? 'Inspeccionar' : 'Inspect',
+        label: isEs ? 'Inspeccionar (DevTools)' : 'Inspect (DevTools)',
         accelerator: 'CmdOrCtrl+Shift+I',
         click: () => {
           wc.inspectElement(params.x, params.y);
         },
+      },
+      {
+        label: isEs ? 'Cerrar DevTools' : 'Close DevTools',
+        click: () => closeAllDevTools(),
       }
     );
 
@@ -1496,6 +1743,8 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   }
 
+  attachShortcuts(mainWindow.webContents);
+
   mainWindow.on('resize', layoutActiveView);
   mainWindow.on('maximize', layoutActiveView);
   mainWindow.on('unmaximize', layoutActiveView);
@@ -1511,18 +1760,20 @@ function createWindow() {
     htmlFullscreenTabId = null;
     enteredOsFullscreenForVideo = false;
     tabViews.clear();
+    splitView = null;
     mainWindow = null;
   });
 }
 
 // IPC Handlers
-ipcMain.on('rustnet:open-url', (_event, { tabId, url, isPrivate }) => {
+ipcMain.on('rustnet:open-url', (_event, { tabId, url, isPrivate, profileId }) => {
   const safe = safeHttpUrl(url);
   if (!safe || !mainWindow) return;
   activeTabId = tabId;
   currentViewVisible = true;
-  const entry = getOrCreateTabView(tabId, Boolean(isPrivate));
+  const entry = getOrCreateTabView(tabId, Boolean(isPrivate), profileId || 'default');
   entry.url = safe;
+  entry.lastJsUrl = '';
   entry.view.webContents.loadURL(safe);
   layoutActiveView();
 });
@@ -1554,12 +1805,7 @@ ipcMain.handle('rustnet:set-proxy', async (_event, cfg) => {
     return { ok: false, active: false, error: 'Invalid proxy host or port' };
   }
   activeProxyConfig = nextCfg;
-  const sessions = new Set([session.fromPartition('persist:rustnet-main')]);
-  for (const entry of tabViews.values()) {
-    if (!entry.view.webContents.isDestroyed()) {
-      sessions.add(entry.view.webContents.session);
-    }
-  }
+  const sessions = getAllActiveSessions();
   try {
     for (const s of sessions) {
       await applyProxyToSession(s, nextCfg);
@@ -1679,6 +1925,393 @@ ipcMain.on('rustnet:set-lang', (_event, langCode) => {
 ipcMain.on('rustnet:inspect-at', (_event, { x, y }) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.inspectElement(Math.round(Number(x) || 0), Math.round(Number(y) || 0));
+  }
+});
+
+ipcMain.handle('rustnet:toggle-devtools', () => {
+  const opened = toggleDevToolsSmart(null);
+  return { ok: true, opened };
+});
+
+ipcMain.handle('rustnet:close-devtools', () => {
+  const closed = closeAllDevTools();
+  return { ok: true, closed };
+});
+
+// DRM diagnostics
+ipcMain.handle('rustnet:get-drm-status', () => {
+  return { ...drmStatus };
+});
+
+// Per-tab audio mute & Picture-in-Picture & Suspend
+ipcMain.handle('rustnet:set-tab-muted', (_event, { tabId, muted }) => {
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) return { ok: false };
+  entry.view.webContents.setAudioMuted(Boolean(muted));
+  sendToRenderer('rustnet:tab-updated', { tabId, muted: Boolean(muted) });
+  return { ok: true, muted: Boolean(muted) };
+});
+
+ipcMain.handle('rustnet:toggle-pip', async (_event, { tabId }) => {
+  const entry = tabViews.get(tabId);
+  if (!entry || entry.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'Pestaña sin contenido web' };
+  }
+  try {
+    const res = await entry.view.webContents.executeJavaScript(`(async () => {
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+          return { ok: true, active: false };
+        }
+        const videos = Array.from(document.querySelectorAll('video')).filter(v => v.readyState >= 1 || v.currentSrc);
+        const video = videos.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0];
+        if (!video) return { ok: false, error: 'No se encontró ningún video activo en la página' };
+        video.removeAttribute('disablePictureInPicture');
+        await video.requestPictureInPicture();
+        return { ok: true, active: true };
+      } catch (e) {
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    })()`, true);
+    return res || { ok: false, error: 'PiP no disponible' };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:suspend-tab', (_event, { tabId }) => {
+  const entry = tabViews.get(tabId);
+  if (!entry) return { ok: false };
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.contentView.removeChildView(entry.view);
+    }
+    if (!entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.close();
+    }
+  } catch {}
+  tabViews.delete(tabId);
+  if (activeTabId === tabId) currentViewVisible = false;
+  layoutActiveView();
+  return { ok: true };
+});
+
+// Capture screenshot PNG & export PDF
+ipcMain.handle('rustnet:capture-screenshot', async (_event, { tabId }) => {
+  try {
+    const entry = tabId ? tabViews.get(tabId) : null;
+    const wc =
+      entry && !entry.view.webContents.isDestroyed() && currentViewVisible
+        ? entry.view.webContents
+        : mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow.webContents
+        : null;
+    if (!wc) return { ok: false, error: 'No hay vista disponible' };
+    const img = await wc.capturePage();
+    const safeName = sanitizeDownloadTitle((wc.getTitle() || 'captura') + '.png');
+    const res = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: path.join(app.getPath('downloads'), safeName),
+      filters: [{ name: 'PNG Image', extensions: ['png'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(res.filePath, img.toPNG());
+    return { ok: true, filePath: res.filePath };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:export-pdf', async (_event, { tabId }) => {
+  try {
+    const entry = tabId ? tabViews.get(tabId) : null;
+    const wc =
+      entry && !entry.view.webContents.isDestroyed() && currentViewVisible
+        ? entry.view.webContents
+        : mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow.webContents
+        : null;
+    if (!wc) return { ok: false, error: 'No hay vista disponible' };
+    const safeName = sanitizeDownloadTitle((wc.getTitle() || 'pagina') + '.pdf');
+    const res = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: path.join(app.getPath('downloads'), safeName),
+      filters: [{ name: 'PDF Document', extensions: ['pdf'] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    const pdfBuf = await wc.printToPDF({ printBackground: true, preferCSSPageSize: true });
+    fs.writeFileSync(res.filePath, pdfBuf);
+    return { ok: true, filePath: res.filePath };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+// Split View IPC
+ipcMain.handle('rustnet:set-split-view', (_event, payload) => {
+  const enabled = Boolean(payload?.enabled);
+  const ratio = Number(payload?.ratio);
+  const rawUrl = payload?.url;
+  splitState.enabled = enabled;
+  if (Number.isFinite(ratio)) splitState.ratio = Math.min(0.75, Math.max(0.25, ratio));
+  if (enabled) {
+    const sv = getOrCreateSplitView();
+    if (rawUrl) {
+      const safe = safeHttpUrl(rawUrl);
+      if (safe && sv.webContents.getURL() !== safe) {
+        splitState.url = safe;
+        sv.webContents.loadURL(safe).catch(() => {});
+      }
+    }
+  }
+  layoutActiveView();
+  return { ok: true, ...splitState };
+});
+
+// Power Tools: network log, block log, config, rules, scripts, UA overrides, DoH
+ipcMain.handle('rustnet:get-network-log', (_event, { tabId }) => {
+  if (!powerTools) return [];
+  return powerTools.getNetworkLog(tabId || activeTabId);
+});
+
+ipcMain.handle('rustnet:clear-network-log', (_event, { tabId }) => {
+  if (powerTools) powerTools.clearNetworkLog(tabId || activeTabId);
+  return { ok: true };
+});
+
+ipcMain.handle('rustnet:get-block-log', () => {
+  return powerTools ? powerTools.getBlockLog() : [];
+});
+
+ipcMain.handle('rustnet:clear-block-log', () => {
+  if (powerTools) powerTools.clearBlockLog();
+  return { ok: true };
+});
+
+ipcMain.handle('rustnet:get-power-config', () => {
+  return powerTools ? powerTools.config : { customRules: [], userScripts: [], siteOverrides: [], doh: { provider: 'default', customUrl: '' }, unpackedExtensions: [] };
+});
+
+ipcMain.handle('rustnet:save-custom-rules', (_event, rules) => {
+  if (!powerTools || !Array.isArray(rules)) return { ok: false };
+  powerTools.config.customRules = rules;
+  powerTools.save();
+  if (typeof setCustomRules === 'function') setCustomRules(rules);
+  return { ok: true };
+});
+
+ipcMain.handle('rustnet:save-user-scripts', (_event, scripts) => {
+  if (!powerTools || !Array.isArray(scripts)) return { ok: false };
+  powerTools.config.userScripts = scripts;
+  powerTools.save();
+  for (const entry of tabViews.values()) {
+    entry.lastJsUrl = '';
+    applyTabAdShield(entry);
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('rustnet:save-site-overrides', (_event, overrides) => {
+  if (!powerTools || !Array.isArray(overrides)) return { ok: false };
+  powerTools.config.siteOverrides = overrides;
+  powerTools.save();
+  for (const entry of tabViews.values()) {
+    applyTabAdShield(entry);
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('rustnet:save-doh', (_event, dohCfg) => {
+  if (!powerTools) return { ok: false };
+  powerTools.config.doh = {
+    provider: String(dohCfg?.provider || 'default'),
+    customUrl: String(dohCfg?.customUrl || ''),
+  };
+  powerTools.save();
+  return powerTools.applyDoh(app);
+});
+
+// Site Storage Inspector (Cookies, localStorage, sessionStorage) & Per-Site Clear
+ipcMain.handle('rustnet:get-site-storage', async (_event, { tabId }) => {
+  const entry = tabViews.get(tabId || activeTabId);
+  if (!entry || entry.view.webContents.isDestroyed()) {
+    return { ok: false, origin: '', cookies: [], localStorage: [], sessionStorage: [], error: 'Abrí una página web primero' };
+  }
+  const wc = entry.view.webContents;
+  const pageUrl = wc.getURL() || entry.url || '';
+  let origin = '';
+  try {
+    origin = new URL(pageUrl).origin;
+  } catch {
+    return { ok: false, origin: '', cookies: [], localStorage: [], sessionStorage: [], error: 'URL inválida' };
+  }
+  try {
+    const cookies = await wc.session.cookies.get({ url: pageUrl }).catch(() => []);
+    const storage = await wc.executeJavaScript(`(() => {
+      const readStore = (s) => {
+        const out = [];
+        try {
+          for (let i = 0; i < Math.min(s.length, 200); i++) {
+            const k = s.key(i);
+            if (k !== null) out.push({ key: k, value: String(s.getItem(k) || '') });
+          }
+        } catch {}
+        return out;
+      };
+      return { localStorage: readStore(window.localStorage), sessionStorage: readStore(window.sessionStorage) };
+    })()`, true).catch(() => ({ localStorage: [], sessionStorage: [] }));
+
+    return {
+      ok: true,
+      origin,
+      cookies: cookies.map((c) => ({
+        name: c.name,
+        value: c.value,
+        domain: c.domain || '',
+        path: c.path || '/',
+        secure: Boolean(c.secure),
+        httpOnly: Boolean(c.httpOnly),
+        sameSite: c.sameSite || 'unspecified',
+        expirationDate: c.expirationDate,
+      })),
+      localStorage: storage.localStorage || [],
+      sessionStorage: storage.sessionStorage || [],
+    };
+  } catch (err) {
+    return { ok: false, origin, cookies: [], localStorage: [], sessionStorage: [], error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:delete-cookie', async (_event, { tabId, name }) => {
+  const entry = tabViews.get(tabId || activeTabId);
+  if (!entry || entry.view.webContents.isDestroyed()) return { ok: false };
+  const pageUrl = entry.view.webContents.getURL() || entry.url || '';
+  try {
+    await entry.view.webContents.session.cookies.remove(pageUrl, String(name));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:set-local-storage', async (_event, { tabId, store, key, value }) => {
+  const entry = tabViews.get(tabId || activeTabId);
+  if (!entry || entry.view.webContents.isDestroyed()) return { ok: false };
+  const target = store === 'session' ? 'sessionStorage' : 'localStorage';
+  try {
+    await entry.view.webContents.executeJavaScript(
+      `window.${target}.setItem(${JSON.stringify(String(key))}, ${JSON.stringify(String(value))}); true;`,
+      true
+    );
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:delete-local-storage', async (_event, { tabId, store, key }) => {
+  const entry = tabViews.get(tabId || activeTabId);
+  if (!entry || entry.view.webContents.isDestroyed()) return { ok: false };
+  const target = store === 'session' ? 'sessionStorage' : 'localStorage';
+  try {
+    await entry.view.webContents.executeJavaScript(
+      `window.${target}.removeItem(${JSON.stringify(String(key))}); true;`,
+      true
+    );
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:clear-site-data', async (_event, { tabId, url }) => {
+  const entry = tabViews.get(tabId || activeTabId);
+  const targetUrl = url || entry?.view?.webContents?.getURL() || entry?.url || '';
+  if (!targetUrl || !targetUrl.startsWith('http')) {
+    return { ok: false, error: 'URL inválida' };
+  }
+  try {
+    const origin = new URL(targetUrl).origin;
+    const ses = entry && !entry.view.webContents.isDestroyed()
+      ? entry.view.webContents.session
+      : session.fromPartition('persist:rustnet-main');
+    await ses.clearStorageData({
+      origin,
+      storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'],
+    });
+    if (entry && !entry.view.webContents.isDestroyed()) {
+      await entry.view.webContents.executeJavaScript('try{sessionStorage.clear()}catch{}', true).catch(() => {});
+    }
+    return { ok: true, origin };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+// Real unpacked Chromium extensions support
+async function loadExtCompat(targetSession, extPath) {
+  if (targetSession.extensions && typeof targetSession.extensions.loadExtension === 'function') {
+    return await targetSession.extensions.loadExtension(extPath, { allowFileAccess: true });
+  }
+  return await targetSession.loadExtension(extPath, { allowFileAccess: true });
+}
+
+async function removeExtCompat(targetSession, extId) {
+  if (targetSession.extensions && typeof targetSession.extensions.removeExtension === 'function') {
+    return targetSession.extensions.removeExtension(extId);
+  }
+  return targetSession.removeExtension(extId);
+}
+
+ipcMain.handle('rustnet:get-unpacked-extensions', () => {
+  return powerTools ? powerTools.config.unpackedExtensions : [];
+});
+
+ipcMain.handle('rustnet:pick-unpacked-extension', async () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Seleccionar carpeta de extensión (con manifest.json)',
+    properties: ['openDirectory'],
+  });
+  if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) {
+    return { ok: false, canceled: true };
+  }
+  const extPath = picked.filePaths[0];
+  if (!fs.existsSync(path.join(extPath, 'manifest.json'))) {
+    return { ok: false, error: 'La carpeta no contiene manifest.json' };
+  }
+  try {
+    const ext = await loadExtCompat(session.fromPartition('persist:rustnet-main'), extPath);
+    const info = {
+      id: ext.id,
+      name: ext.name || path.basename(extPath),
+      version: ext.version || '1.0',
+      path: extPath,
+    };
+    if (powerTools) {
+      powerTools.config.unpackedExtensions = [
+        ...powerTools.config.unpackedExtensions.filter((e) => e.id !== info.id && e.path !== info.path),
+        info,
+      ];
+      powerTools.save();
+    }
+    return { ok: true, extension: info };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+});
+
+ipcMain.handle('rustnet:remove-unpacked-extension', async (_event, { id }) => {
+  try {
+    if (id) {
+      await removeExtCompat(session.fromPartition('persist:rustnet-main'), String(id)).catch(() => {});
+    }
+    if (powerTools) {
+      powerTools.config.unpackedExtensions = powerTools.config.unpackedExtensions.filter((e) => e.id !== id);
+      powerTools.save();
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
   }
 });
 
@@ -2704,10 +3337,34 @@ ipcMain.handle('rustnet:toggle-reader', async (_event, { tabId, isDark, labels }
 });
 
 app.whenReady().then(async () => {
+  powerTools = new PowerToolsStore(app.getPath('userData'));
+  if (typeof setCustomRules === 'function') {
+    setCustomRules(powerTools.config.customRules);
+  }
+  powerTools.applyDoh(app);
+
   if (hasWidevineComponents) {
     try {
       await components.whenReady();
-    } catch {}
+      const statusObj = typeof components.status === 'function' ? components.status() : {};
+      const wv = statusObj && (statusObj['oimompecagnajdejgnnjijobebaeigek'] || Object.values(statusObj)[0]);
+      drmStatus.ready = true;
+      drmStatus.statusText = wv && wv.status
+        ? `Widevine listo (${wv.status}${wv.version ? ` v${wv.version}` : ''})`
+        : 'Widevine listo (componentes cargados)';
+    } catch (err) {
+      drmStatus.ready = false;
+      drmStatus.error = String(err?.message || err);
+      drmStatus.statusText = 'Error al inicializar Widevine DRM';
+    }
+  }
+
+  // Load saved unpacked Chromium extensions
+  const mainSes = session.fromPartition('persist:rustnet-main');
+  for (const ext of powerTools.config.unpackedExtensions || []) {
+    if (ext && ext.path && fs.existsSync(path.join(ext.path, 'manifest.json'))) {
+      loadExtCompat(mainSes, ext.path).catch(() => {});
+    }
   }
 
   const cachePath = path.join(app.getPath('userData'), 'rustnet-blocklist.json');

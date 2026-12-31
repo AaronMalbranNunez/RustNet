@@ -37,6 +37,15 @@ export const ContextMenu: React.FC = () => {
     toggleCurrentBookmark,
     toggleReaderMode,
     runSiteAudit,
+    closeSiteAudit,
+    closeDevTools,
+    openSettingsTab,
+    setCommandPaletteOpen,
+    toggleSplitView,
+    triggerPip,
+    captureScreenshot,
+    exportPdf,
+    clearCurrentSiteData,
     lang,
     setLang,
     setContextMenuOpen,
@@ -506,6 +515,60 @@ export const ContextMenu: React.FC = () => {
 
           {divider}
 
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => setCommandPaletteOpen(true))} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">terminal</span>
+              {isEs ? 'Paleta de comandos' : 'Command Palette'}
+            </span>
+            <span className="text-[10px] font-mono opacity-55">Ctrl+K</span>
+          </button>
+
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => toggleSplitView())} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">splitscreen</span>
+              {isEs ? 'Vista dividida' : 'Split View'}
+            </span>
+          </button>
+
+          {activeTab.route === 'web' && (
+            <button type="button" role="menuitem" onClick={() => closeAndRun(() => triggerPip(activeTab.id))} className={itemCls}>
+              <span className="inline-flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">picture_in_picture_alt</span>
+                Picture-in-Picture
+              </span>
+            </button>
+          )}
+
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => captureScreenshot(activeTab.id))} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">screenshot</span>
+              {isEs ? 'Capturar pantalla (PNG)' : 'Screenshot (PNG)'}
+            </span>
+          </button>
+
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => exportPdf(activeTab.id))} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span>
+              {isEs ? 'Exportar a PDF' : 'Export PDF'}
+            </span>
+          </button>
+
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => openSettingsTab('advanced'))} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">developer_mode</span>
+              {isEs ? 'Consola Avanzada' : 'Advanced Console'}
+            </span>
+          </button>
+
+          <button type="button" role="menuitem" onClick={() => closeAndRun(() => { clearCurrentSiteData(activeTab.id).catch(() => {}); })} className={itemCls}>
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">delete_sweep</span>
+              {isEs ? 'Limpiar cookies/caché' : 'Clear site cookies/cache'}
+            </span>
+          </button>
+
+          {divider}
+
           <button type="button" role="menuitem" onClick={() => closeAndRun(() => runSiteAudit())} className={itemCls}>
             <span className="inline-flex items-center gap-2">
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">troubleshoot</span>
@@ -528,6 +591,23 @@ export const ContextMenu: React.FC = () => {
               {isEs ? 'Inspeccionar' : 'Inspect'}
             </span>
             <span className="text-[10px] font-mono opacity-55">F12</span>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() =>
+              closeAndRun(() => {
+                closeDevTools();
+                if (activeTab.route === 'audit') closeSiteAudit();
+              })
+            }
+            className={itemCls}
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+              {isEs ? 'Cerrar Inspección / DevTools' : 'Close Inspect / DevTools'}
+            </span>
           </button>
         </div>
       )}

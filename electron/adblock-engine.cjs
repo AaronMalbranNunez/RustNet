@@ -558,15 +558,82 @@ const YOUTUBE_AD_CSS = `
   }
 `;
 
-function matchDomainSet(hostname) {
-  let host = hostname.toLowerCase().replace(/\.$/, '');
+const DRM_SAFE_HOST_RE = /(^|\.)(primevideo\.com|primevideo\.tv|amazonvideo\.com|media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com|aiv-cdn\.net|aiv-delivery\.net|pv-cdn\.net|a2z\.com|disneyplus\.com|bamgrid\.com|dssott\.com|disneystreaming\.com|netflix\.com|nflxvideo\.net|nflxext\.com|nflxso\.net|nflximg\.net|max\.com|hbomax\.com|warnermediacdn\.com|starplus\.com|paramountplus\.com|hulu\.com|hulustream\.com|tv\.apple\.com|crunchyroll\.com|vrv\.co|open\.spotify\.com|scdn\.co)$/i;
+const AD_OVERRIDE_ON_SAFE_RE = /(^|\.)(amazon-adsystem\.com|aaxads\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com)$/i;
+
+// Custom user rules (uBlock/hosts syntax) managed at runtime from Power Tools
+let CUSTOM_ALLOW_DOMAINS = new Set();
+let CUSTOM_BLOCK_DOMAINS = new Set();
+let CUSTOM_ALLOW_PATTERNS = [];
+let CUSTOM_BLOCK_PATTERNS = [];
+
+function parseCustomFilterRule(rawLine) {
+  const line = String(rawLine || '').trim();
+  if (!line || line.startsWith('#') || line.startsWith('!')) return null;
+
+  const isAllow = line.startsWith('@@');
+  let body = isAllow ? line.slice(2).trim() : line;
+
+  // Hosts format: "0.0.0.0 example.com" or "127.0.0.1 example.com"
+  const hostsMatch = body.match(/^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([a-z0-9.-]+\.[a-z]{2,})$/i);
+  if (hostsMatch) {
+    return { kind: isAllow ? 'allow-domain' : 'block-domain', value: hostsMatch[1].toLowerCase(), raw: line };
+  }
+
+  // uBlock domain syntax: "||example.com^" or "||example.com"
+  const ubMatch = body.match(/^\|\|([a-z0-9.-]+\.[a-z]{2,})\^?$/i);
+  if (ubMatch) {
+    return { kind: isAllow ? 'allow-domain' : 'block-domain', value: ubMatch[1].toLowerCase(), raw: line };
+  }
+
+  // Plain domain
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(body)) {
+    return { kind: isAllow ? 'allow-domain' : 'block-domain', value: body.toLowerCase(), raw: line };
+  }
+
+  // Substring pattern (safe, no catastrophic regex)
+  if (body.length >= 3) {
+    return { kind: isAllow ? 'allow-pattern' : 'block-pattern', value: body.toLowerCase(), raw: line };
+  }
+  return null;
+}
+
+function setCustomRules(rulesList) {
+  const allowD = new Set();
+  const blockD = new Set();
+  const allowP = [];
+  const blockP = [];
+
+  for (const item of Array.isArray(rulesList) ? rulesList : []) {
+    if (item && typeof item === 'object' && item.enabled === false) continue;
+    const raw = typeof item === 'string' ? item : item?.rule;
+    const parsed = parseCustomFilterRule(raw);
+    if (!parsed) continue;
+    if (parsed.kind === 'allow-domain') allowD.add(parsed.value);
+    else if (parsed.kind === 'block-domain') blockD.add(parsed.value);
+    else if (parsed.kind === 'allow-pattern') allowP.push(parsed);
+    else if (parsed.kind === 'block-pattern') blockP.push(parsed);
+  }
+
+  CUSTOM_ALLOW_DOMAINS = allowD;
+  CUSTOM_BLOCK_DOMAINS = blockD;
+  CUSTOM_ALLOW_PATTERNS = allowP;
+  CUSTOM_BLOCK_PATTERNS = blockP;
+}
+
+function findDomainInSet(hostname, domainSet) {
+  let host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   while (host) {
-    if (BUILTIN_AD_DOMAINS.has(host) || REMOTE_AD_DOMAINS.has(host)) return true;
+    if (domainSet.has(host)) return host;
     const dot = host.indexOf('.');
     if (dot === -1) break;
     host = host.slice(dot + 1);
   }
-  return false;
+  return null;
+}
+
+function matchDomainSet(hostname) {
+  return Boolean(findDomainInSet(hostname, BUILTIN_AD_DOMAINS) || findDomainInSet(hostname, REMOTE_AD_DOMAINS));
 }
 
 function isYouTubeHost(rawUrl) {
@@ -592,48 +659,77 @@ function isSameSite(hostA, hostB) {
   return false;
 }
 
-function shouldBlockRequest(details) {
+function evaluateRequest(details) {
   const rawUrl = details.url || '';
   if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
-    return false;
+    return { blocked: false, rule: null };
   }
 
   let parsed;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return false;
+    return { blocked: false, rule: null };
   }
 
   const host = parsed.hostname.toLowerCase();
+  const lowerUrl = rawUrl.toLowerCase();
   const resourceType = details.resourceType || '';
 
   // Never cancel top-level page navigation to a normal website
   if (resourceType === 'mainFrame') {
-    return false;
+    return { blocked: false, rule: null };
   }
 
-  // Known ad / tracker / popunder URL paths
-  if (AD_PATH_RE.test(rawUrl)) {
-    return true;
+  // 1. Custom allowlist always wins (per-domain or pattern)
+  const customAllow = findDomainInSet(host, CUSTOM_ALLOW_DOMAINS);
+  if (customAllow) {
+    return { blocked: false, rule: `@@||${customAllow}^` };
+  }
+  for (const p of CUSTOM_ALLOW_PATTERNS) {
+    if (lowerUrl.includes(p.value)) {
+      return { blocked: false, rule: p.raw };
+    }
   }
 
-  // Protect core search, auth, static, and challenge scripts from remote hosts false positives
+  // 2. Custom blocklist rules (uBlock/hosts syntax)
+  const customBlock = findDomainInSet(host, CUSTOM_BLOCK_DOMAINS);
+  if (customBlock) {
+    return { blocked: true, rule: `custom:||${customBlock}^` };
+  }
+  for (const p of CUSTOM_BLOCK_PATTERNS) {
+    if (lowerUrl.includes(p.value)) {
+      return { blocked: true, rule: `custom:${p.raw}` };
+    }
+  }
+
+  // 3. Protect official DRM streaming video CDNs, players, manifests, and license servers BEFORE AD_PATH_RE
+  if (DRM_SAFE_HOST_RE.test(host) && !AD_OVERRIDE_ON_SAFE_RE.test(host)) {
+    return { blocked: false, rule: null };
+  }
+
+  // 4. Protect core search, auth, static, and challenge scripts from false positives
   if (/(^|\.)(www\.google\.[a-z.]+|accounts\.google\.com|consent\.google\.com|ogs\.google\.com|apis\.google\.com|gstatic\.com|recaptcha\.net|challenges\.cloudflare\.com|hcaptcha\.com)$/i.test(host)) {
-    return false;
+    return { blocked: false, rule: null };
   }
 
-  // Never break official DRM streaming video CDNs, players, or license servers
-  if (/(^|\.)(primevideo\.com|media-amazon\.com|aiv-cdn\.net|aiv-delivery\.net|pv-cdn\.net|disneyplus\.com|bamgrid\.com|dssott\.com|disneystreaming\.com|netflix\.com|nflxvideo\.net|nflxext\.com|nflxso\.net|nflximg\.net|max\.com|hbomax\.com|warnermediacdn\.com|starplus\.com|paramountplus\.com|hulu\.com|hulustream\.com|tv\.apple\.com|crunchyroll\.com|vrv\.co|open\.spotify\.com|scdn\.co)$/i.test(host)) {
-    return false;
+  // 5. Known ad / tracker / popunder URL paths
+  if (AD_PATH_RE.test(rawUrl)) {
+    const m = rawUrl.match(AD_PATH_RE);
+    return { blocked: true, rule: `path:${m ? m[0] : 'ad-path'}` };
   }
 
-  // Match built-in list OR live-synced 70k+ hosts blocklist
-  if (matchDomainSet(host)) {
-    return true;
+  // 6. Match built-in list OR live-synced 70k+ hosts blocklist
+  const builtinHit = findDomainInSet(host, BUILTIN_AD_DOMAINS);
+  if (builtinHit) {
+    return { blocked: true, rule: `builtin:||${builtinHit}^` };
+  }
+  const remoteHit = findDomainInSet(host, REMOTE_AD_DOMAINS);
+  if (remoteHit) {
+    return { blocked: true, rule: `hosts:${remoteHit}` };
   }
 
-  // Third-party checks (never break first-party scripts/assets)
+  // 7. Third-party checks (never break first-party scripts/assets)
   let referrerHost = '';
   try {
     if (details.referrer) referrerHost = new URL(details.referrer).hostname;
@@ -643,18 +739,28 @@ function shouldBlockRequest(details) {
   const isThirdParty = Boolean(referrerHost && !isSameSite(host, referrerHost));
 
   if (isThirdParty && (resourceType === 'script' || resourceType === 'subFrame' || resourceType === 'image' || resourceType === 'xhr' || resourceType === 'other')) {
-    if (AD_SUBDOMAIN_RE.test(host) || AD_QUERY_RE.test(rawUrl)) {
-      return true;
+    if (AD_SUBDOMAIN_RE.test(host)) {
+      return { blocked: true, rule: `3p-sub:${host}` };
+    }
+    if (AD_QUERY_RE.test(rawUrl)) {
+      const qm = rawUrl.match(AD_QUERY_RE);
+      return { blocked: true, rule: `3p-query:${qm ? qm[1] : 'ad-param'}` };
     }
   }
 
-  return false;
+  return { blocked: false, rule: null };
+}
+
+function shouldBlockRequest(details) {
+  return evaluateRequest(details).blocked;
 }
 
 function shouldBlockPopup(rawUrl, sourceUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (findDomainInSet(parsed.hostname, CUSTOM_ALLOW_DOMAINS)) return false;
+    if (findDomainInSet(parsed.hostname, CUSTOM_BLOCK_DOMAINS)) return true;
     if (matchDomainSet(parsed.hostname) || AD_PATH_RE.test(rawUrl) || AD_QUERY_RE.test(rawUrl)) {
       return true;
     }
@@ -680,9 +786,12 @@ module.exports = {
   YOUTUBE_AD_CSS,
   isYouTubeHost,
   isSameSite,
+  evaluateRequest,
   shouldBlockRequest,
   shouldBlockPopup,
+  setCustomRules,
+  parseCustomFilterRule,
   loadCachedBlocklist,
   syncRemoteBlocklist,
-  getBlocklistSize: () => BUILTIN_AD_DOMAINS.size + REMOTE_AD_DOMAINS.size,
+  getBlocklistSize: () => BUILTIN_AD_DOMAINS.size + REMOTE_AD_DOMAINS.size + CUSTOM_BLOCK_DOMAINS.size,
 };
