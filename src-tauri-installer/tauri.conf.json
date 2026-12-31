@@ -5,7 +5,7 @@
   "identifier": "dev.rustnet.installer",
   "build": {
     "frontendDist": "../dist-installer",
-    "beforeBuildCommand": "npm --prefix .. run installer:build-ui"
+    "beforeBuildCommand": "npm run installer:build-ui"
   },
   "app": {
     "windows": [
