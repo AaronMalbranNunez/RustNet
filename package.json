@@ -29,11 +29,12 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js release src-tauri/target",
+    "clean": "rm -rf dist dist-installer server.js release src-tauri/target src-tauri-installer/target",
     "lint": "tsc --noEmit",
     "tauri": "tauri",
     "tauri:dev": "node scripts/prepare-android-assets.mjs && tauri dev",
-    "tauri:build": "node scripts/prepare-android-assets.mjs && node scripts/generate-icons.mjs && tauri build"
+    "tauri:build": "node scripts/prepare-android-assets.mjs && node scripts/generate-icons.mjs && tauri build",
+    "installer:build-ui": "vite build --config vite.config.installer.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

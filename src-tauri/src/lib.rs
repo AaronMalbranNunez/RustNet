@@ -719,6 +719,19 @@ fn clear_google_lang_cookies(app: AppHandle) -> Value {
     json!({ "ok": true })
 }
 
+#[tauri::command]
+fn get_bootstrap_prefs() -> Value {
+    let data_dir = dirs::data_local_dir()
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("dev.rustnet.browser");
+    let file_path = data_dir.join("rustnet-bootstrap.json");
+    match std::fs::read_to_string(&file_path) {
+        Ok(raw) => serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),
+        Err(_) => Value::Null,
+    }
+}
+
 pub fn run() {
     let data_dir = dirs::data_local_dir()
         .or_else(dirs::config_dir)
@@ -797,6 +810,7 @@ pub fn run() {
             refresh_network_region,
             set_network_region_override,
             clear_google_lang_cookies,
+            get_bootstrap_prefs,
         ])
         .setup(move |app| {
             let main_win = WindowBuilder::new(app, "main")

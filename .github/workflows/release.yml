@@ -33,7 +33,9 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            src-tauri-installer
 
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
@@ -44,14 +46,36 @@ jobs:
       - name: Generate App Icons (.ico & .png)
         run: node scripts/generate-icons.mjs
 
-      - name: Build Tauri v2 Windows Installer (NSIS .exe)
-        run: npm run tauri -- build
+      - name: Build RustNet Browser binary (Tauri v2, no default NSIS)
+        run: npm run tauri -- build --no-bundle
+
+      - name: Stage RustNet payload & icons into custom installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path src-tauri-installer/payload | Out-Null
+          New-Item -ItemType Directory -Force -Path src-tauri-installer/icons | Out-Null
+          Copy-Item -Force src-tauri/target/release/rustnet-browser.exe src-tauri-installer/payload/rustnet-browser.exe
+          Copy-Item -Force src-tauri/icons/* src-tauri-installer/icons/
+
+      - name: Build custom themed Installer UI
+        run: npm run installer:build-ui
+
+      - name: Build custom themed Windows Installer (.exe)
+        working-directory: src-tauri-installer
+        shell: pwsh
+        run: ..\node_modules\.bin\tauri.cmd build --no-bundle --features bundled-payload
+
+      - name: Prepare Setup executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item -Force src-tauri-installer/target/release/rustnet-installer.exe release/RustNet-Browser-Setup-1.0.0.exe
 
       - name: Upload Windows Installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: release/RustNet-Browser-Setup-1.0.0.exe
           if-no-files-found: error
 
   build-android:
@@ -188,7 +212,8 @@ jobs:
           name: RustNet Browser ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           body: |
             ## RustNet Browser (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }})
-            - **Windows PC (`.exe`)**: Migrado a **Tauri v2 (Rust + WebView2 nativo)** — instalador ultraligero (~10 MB frente a ~80 MB en Electron), DRM Widevine nativo de Edge e importador nativo SQLite + DPAPI.
+            - **Instalador Windows personalizado (`RustNet-Browser-Setup-1.0.0.exe`)**: Ventana oscura sin bordes con selector de idioma, carpeta de destino, accesos directos y vista previa en vivo de las 4 paletas Studio; aplica tu tema automáticamente al abrir RustNet por primera vez.
+            - **Windows PC (Tauri v2 — Rust + WebView2 nativo)**: Binario ultraligero (~10–14 MB frente a ~80 MB en Electron), DRM Widevine nativo de Edge e importador nativo SQLite + DPAPI.
             - **Región de Red e Idioma por IP**: Detección automática del país/IP para abrir Google y Gmail en tu idioma sin redirecciones a otros países (como `google.ru`).
             - **Descargas Turbo (4x) & Calidades**: Motor paralelo HTTP Range y soporte `yt-dlp` (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
             - **Android (`.apk`)**: Compilado con Capacitor + WebView Shields nativo, detección de región y sincronización con tu cuenta RustNet.

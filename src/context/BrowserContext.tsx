@@ -752,6 +752,31 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     pushRegionToBridge(networkRegionRef.current);
 
     const bridge = getDesktopBridge();
+    if (bridge?.getBootstrapPrefs && localStorage.getItem('rustnet_setup_done') !== '1') {
+      bridge
+        .getBootstrapPrefs()
+        .then((prefs) => {
+          if (!prefs) return;
+          if (prefs.lang && prefs.lang in I18N) {
+            const nextLang = prefs.lang as LangCode;
+            setLangState(nextLang);
+            localStorage.setItem('rustnet_lang', nextLang);
+          }
+          if (prefs.paletteId && DARK_PALETTES.some((p) => p.id === prefs.paletteId)) {
+            const nextPalette = prefs.paletteId as DarkPaletteId;
+            setIsDark(true);
+            setDarkPaletteState(nextPalette);
+            localStorage.setItem('rustnet_theme', 'dark');
+            localStorage.setItem('rustnet_dark_palette', nextPalette);
+          }
+          if (prefs.setupCompleted) {
+            localStorage.setItem('rustnet_setup_done', '1');
+            setSetupCompleted(true);
+          }
+        })
+        .catch(() => {});
+    }
+
     const unsubRegion = bridge?.onRegionUpdated?.((reg) => {
       if (reg && reg.countryCode) {
         setNetworkRegion(reg);

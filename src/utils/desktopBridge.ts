@@ -184,6 +184,14 @@ export interface RustNetDesktopBridge {
   refreshNetworkRegion?: () => Promise<import('./networkRegion').NetworkRegionState>;
   setNetworkRegionOverride?: (mode: string) => Promise<import('./networkRegion').NetworkRegionState>;
   clearGoogleLangCookies?: () => Promise<{ ok: boolean; error?: string }>;
+  getBootstrapPrefs?: () => Promise<{
+    lang?: string;
+    paletteId?: string;
+    autoRegion?: boolean;
+    setupCompleted?: boolean;
+    installDir?: string;
+    version?: string;
+  } | null>;
   setRegionConfig?: (cfg: {
     countryCode: string;
     hl: string;

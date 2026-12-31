@@ -139,6 +139,7 @@ export function installTauriBridge(): void {
     refreshNetworkRegion: () => invoke<NetworkRegionState>('refresh_network_region'),
     setNetworkRegionOverride: (mode) => invoke<NetworkRegionState>('set_network_region_override', { mode }),
     clearGoogleLangCookies: () => invoke('clear_google_lang_cookies'),
+    getBootstrapPrefs: () => invoke('get_bootstrap_prefs'),
     downloadAction: (id, action) => {
       invoke('download_action', { id, action }).catch(() => {});
     },
