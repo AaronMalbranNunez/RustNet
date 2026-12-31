@@ -39,33 +39,59 @@ jobs:
         id: ecs
         shell: pwsh
         run: |
-          npm install --no-save --legacy-peer-deps electron-builder
           $useEcs = $false
+          $tag = $null
+          $winAssetUrl = $null
           try {
             $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/castlabs/electron-releases/releases?per_page=30" -Headers @{ "User-Agent" = "RustNet-CI" }
-            $tag = ($releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+\+wvcus$' } | Select-Object -First 1).tag_name
-            if ($tag) {
-              Write-Host "Installing castLabs ECS: $tag"
-              npm install --no-save --legacy-peer-deps "github:castlabs/electron-releases#$tag"
-              $pkgVer = (Get-Content "node_modules/electron/package.json" -Raw | ConvertFrom-Json).version
-              if ((Test-Path "node_modules/electron/dist/electron.exe") -and ($pkgVer -match 'wvcus')) {
-                $useEcs = $true
-                Write-Host "castLabs ECS installed successfully ($tag, pkg=$pkgVer)"
-                "ecs_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-              } else {
-                Write-Warning "Electron package version '$pkgVer' does not look like castLabs ECS (+wvcus)."
-              }
+            $release = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+\+wvcus$' } | Select-Object -First 1
+            if ($release) {
+              $tag = $release.tag_name
+              $winAssetUrl = ($release.assets | Where-Object { $_.name -match 'win32-x64\.zip$' } | Select-Object -First 1).browser_download_url
             }
           } catch {
-            Write-Warning "Could not fetch castLabs ECS, falling back to standard Electron: $_"
+            Write-Warning "Could not query castLabs ECS releases: $_"
           }
+
+          if ($tag) {
+            Write-Host "Installing electron-builder + castLabs ECS together: $tag"
+            npm install --no-save --legacy-peer-deps electron-builder "github:castlabs/electron-releases#$tag"
+
+            $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
+            if (-not $hasExe -and (Test-Path "node_modules/electron/install.js")) {
+              Write-Host "Running node_modules/electron/install.js to fetch castLabs binary..."
+              node node_modules/electron/install.js
+              $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
+            }
+
+            if (-not $hasExe -and $winAssetUrl) {
+              $zipPath = Join-Path $env:RUNNER_TEMP "castlabs-ecs.zip"
+              Write-Host "Downloading castLabs ECS zip directly: $winAssetUrl"
+              Invoke-WebRequest -Uri $winAssetUrl -OutFile $zipPath -Headers @{ "User-Agent" = "RustNet-CI" }
+              New-Item -ItemType Directory -Force -Path "node_modules/electron/dist" | Out-Null
+              Expand-Archive -LiteralPath $zipPath -DestinationPath "node_modules/electron/dist" -Force
+              Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+              $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
+            }
+
+            $pkgVer = (Get-Content "node_modules/electron/package.json" -Raw | ConvertFrom-Json).version
+            Write-Host "Check result: pkgVer=$pkgVer hasExe=$hasExe"
+            if ($hasExe -and ($pkgVer -match 'wvcus')) {
+              $useEcs = $true
+              Write-Host "castLabs ECS installed successfully ($tag, pkg=$pkgVer)"
+              "ecs_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            } else {
+              Write-Warning "castLabs ECS incomplete: pkgVer='$pkgVer' hasExe=$hasExe"
+            }
+          }
+
           if (-not $useEcs) {
             if ("${{ secrets.EVS_ACCOUNT_NAME }}" -and "${{ secrets.EVS_PASSWD }}") {
               Write-Error "EVS secrets are configured, so stock Electron fallback is disabled. Failed to install castLabs ECS (+wvcus)."
               exit 1
             }
-            Write-Host "Installing standard Electron fallback..."
-            npm install --no-save --legacy-peer-deps electron
+            Write-Host "Installing electron-builder + standard Electron fallback..."
+            npm install --no-save --legacy-peer-deps electron-builder electron
           }
           "use_ecs=$useEcs" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
@@ -99,9 +125,9 @@ jobs:
           ECS_TAG: ${{ steps.ecs.outputs.ecs_tag }}
         run: |
           if ("${{ steps.ecs.outputs.use_ecs }}" -eq "true" -and (Test-Path "node_modules/electron/dist/electron.exe")) {
-            npx electron-builder --win nsis --x64 --publish never "-c.electronDist=node_modules/electron/dist"
+            npx --no-install electron-builder --win nsis --x64 --publish never "-c.electronDist=node_modules/electron/dist"
           } else {
-            npx electron-builder --win nsis --x64 --publish never
+            npx --no-install electron-builder --win nsis --x64 --publish never
           }
 
       - name: Upload Windows Installer artifact
