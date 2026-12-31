@@ -134,7 +134,7 @@ fn set_site_safety(app: AppHandle, enabled: bool) {
     let pt = app.state::<Arc<PowerToolsState>>();
     if let Ok(mut g) = pt.site_safety_enabled.write() {
         *g = enabled;
-    }
+    };
 }
 
 #[tauri::command]
@@ -142,7 +142,7 @@ fn set_turbo_downloads(app: AppHandle, enabled: bool) {
     let pt = app.state::<Arc<PowerToolsState>>();
     if let Ok(mut g) = pt.turbo_downloads_enabled.write() {
         *g = enabled;
-    }
+    };
 }
 
 #[tauri::command]
@@ -150,7 +150,7 @@ fn set_lang(app: AppHandle, lang: String) {
     let pt = app.state::<Arc<PowerToolsState>>();
     if let Ok(mut g) = pt.lang.write() {
         *g = lang;
-    }
+    };
 }
 
 #[tauri::command]

@@ -340,11 +340,11 @@ fn handle_title_ipc(app: &AppHandle, tab_id: &str, raw_title: String) -> bool {
             Some(x) => x.to_string(),
             None => return true,
         };
-        let idx: usize = match parts.next().and_then(|s| s.parse().ok()) {
+        let idx: usize = match parts.next().and_then(|s| s.parse::<usize>().ok()) {
             Some(x) => x,
             None => return true,
         };
-        let total: usize = match parts.next().and_then(|s| s.parse().ok()) {
+        let total: usize = match parts.next().and_then(|s| s.parse::<usize>().ok()) {
             Some(x) => x.max(1),
             None => return true,
         };
