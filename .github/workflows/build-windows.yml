@@ -18,112 +18,29 @@ jobs:
         with:
           node-version: 22
 
-      - name: Setup Python (for optional VMP signing)
-        uses: actions/setup-python@v5
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
         with:
-          python-version: '3.11'
+          workspaces: src-tauri
 
       - name: Install web dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Install electron-builder & castLabs ECS (Widevine DRM)
-        id: ecs
-        shell: pwsh
-        run: |
-          $useEcs = $false
-          $tag = $null
-          $winAssetUrl = $null
-          try {
-            $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/castlabs/electron-releases/releases?per_page=30" -Headers @{ "User-Agent" = "RustNet-CI" }
-            $release = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+\+wvcus$' } | Select-Object -First 1
-            if ($release) {
-              $tag = $release.tag_name
-              $winAssetUrl = ($release.assets | Where-Object { $_.name -match 'win32-x64\.zip$' } | Select-Object -First 1).browser_download_url
-            }
-          } catch {
-            Write-Warning "Could not query castLabs ECS releases: $_"
-          }
+      - name: Generate shared adblock, shield & audit assets
+        run: node scripts/prepare-android-assets.mjs
 
-          if ($tag) {
-            Write-Host "Installing electron-builder + castLabs ECS together: $tag"
-            npm install --no-save --legacy-peer-deps electron-builder "github:castlabs/electron-releases#$tag"
-
-            $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
-            if (-not $hasExe -and (Test-Path "node_modules/electron/install.js")) {
-              Write-Host "Running node_modules/electron/install.js to fetch castLabs binary..."
-              node node_modules/electron/install.js
-              $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
-            }
-
-            if (-not $hasExe -and $winAssetUrl) {
-              $zipPath = Join-Path $env:RUNNER_TEMP "castlabs-ecs.zip"
-              Write-Host "Downloading castLabs ECS zip directly: $winAssetUrl"
-              Invoke-WebRequest -Uri $winAssetUrl -OutFile $zipPath -Headers @{ "User-Agent" = "RustNet-CI" }
-              New-Item -ItemType Directory -Force -Path "node_modules/electron/dist" | Out-Null
-              Expand-Archive -LiteralPath $zipPath -DestinationPath "node_modules/electron/dist" -Force
-              Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
-              $hasExe = Test-Path "node_modules/electron/dist/electron.exe"
-            }
-
-            $pkgVer = (Get-Content "node_modules/electron/package.json" -Raw | ConvertFrom-Json).version
-            Write-Host "Check result: pkgVer=$pkgVer hasExe=$hasExe"
-            if ($hasExe -and ($pkgVer -match 'wvcus')) {
-              $useEcs = $true
-              Write-Host "castLabs ECS installed successfully ($tag, pkg=$pkgVer)"
-              "ecs_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            } else {
-              Write-Warning "castLabs ECS incomplete: pkgVer='$pkgVer' hasExe=$hasExe"
-            }
-          }
-
-          if (-not $useEcs) {
-            if ("${{ secrets.EVS_ACCOUNT_NAME }}" -and "${{ secrets.EVS_PASSWD }}") {
-              Write-Error "EVS secrets are configured, so stock Electron fallback is disabled. Failed to install castLabs ECS (+wvcus)."
-              exit 1
-            }
-            Write-Host "Installing electron-builder + standard Electron fallback..."
-            npm install --no-save --legacy-peer-deps electron-builder electron
-          }
-          "use_ecs=$useEcs" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-
-      - name: Install castlabs-evs (when VMP secrets are configured)
-        if: ${{ steps.ecs.outputs.use_ecs == 'true' }}
-        shell: pwsh
-        env:
-          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
-          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: |
-          if ($env:EVS_ACCOUNT_NAME -and $env:EVS_PASSWD) {
-            python -m pip install --quiet --upgrade castlabs-evs
-          } else {
-            Write-Host "EVS_ACCOUNT_NAME / EVS_PASSWD secrets not set; skipping castlabs-evs install."
-          }
-
-      - name: Build web UI (relative paths for Electron)
-        run: npx vite build --base=./
-
-      - name: Generate App Icon (.ico & .png)
+      - name: Generate App Icons (.ico & .png)
         run: node scripts/generate-icons.mjs
 
-      - name: Package Windows Setup (.exe)
-        shell: pwsh
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
-          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-          EVS_NO_ASK: '1'
-          USE_ECS: ${{ steps.ecs.outputs.use_ecs }}
-          ECS_TAG: ${{ steps.ecs.outputs.ecs_tag }}
-        run: |
-          if ("${{ steps.ecs.outputs.use_ecs }}" -eq "true" -and (Test-Path "node_modules/electron/dist/electron.exe")) {
-            npx --no-install electron-builder --win nsis --x64 --publish never "-c.electronDist=node_modules/electron/dist"
-          } else {
-            npx --no-install electron-builder --win nsis --x64 --publish never
-          }
+      - name: Build Tauri v2 Windows Installer (NSIS .exe)
+        run: npm run tauri -- build
 
       - name: Upload Windows Installer
         uses: actions/upload-artifact@v4
         with:
           name: RustNet-Browser-Windows-Installer
-          path: release/*.exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error

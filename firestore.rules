@@ -1,0 +1,294 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerUid(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasValidParentAccount(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function hasValidSyncPrefs(prefs) {
+      return prefs is map &&
+        prefs.keys().hasAll(['passwords', 'history', 'bookmarks', 'openTabs']) &&
+        prefs.keys().hasOnly(['passwords', 'history', 'bookmarks', 'openTabs']) &&
+        prefs.passwords is bool &&
+        prefs.history is bool &&
+        prefs.bookmarks is bool &&
+        prefs.openTabs is bool;
+    }
+
+    // 3. Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'syncPrefs', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'syncPrefs', 'vaultSalt', 'vaultVerifier', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 256 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        hasValidSyncPrefs(data.syncPrefs) &&
+        (!('vaultSalt' in data) || (data.vaultSalt is string && data.vaultSalt.size() <= 128)) &&
+        (!('vaultVerifier' in data) || (data.vaultVerifier is string && data.vaultVerifier.size() <= 256)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedBookmark(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'url', 'folder', 'icon', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'url', 'folder', 'icon', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+        data.folder is string && data.folder.size() >= 1 && data.folder.size() <= 80 &&
+        data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedReadingItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'source', 'readTime', 'url', 'articleId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'source', 'readTime', 'url', 'articleId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 120 &&
+        data.readTime is string && data.readTime.size() >= 1 && data.readTime.size() <= 40 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+        data.articleId is string && data.articleId.size() >= 1 && data.articleId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedHistoryItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'url', 'route', 'time', 'visitedAtMs', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'url', 'route', 'time', 'visitedAtMs', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 240 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 2048 &&
+        data.route is string && data.route.size() >= 1 && data.route.size() <= 40 &&
+        data.time is string && data.time.size() >= 1 && data.time.size() <= 20 &&
+        data.visitedAtMs is number && data.visitedAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedVaultEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'domain', 'cipherPayload', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'domain', 'cipherPayload', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.domain is string && data.domain.size() >= 1 && data.domain.size() <= 256 &&
+        data.cipherPayload is string && data.cipherPayload.size() >= 16 && data.cipherPayload.size() <= 4096 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSyncedDevice(data, userId) {
+      return data.keys().hasAll(['ownerId', 'deviceName', 'platform', 'tabsCount', 'workspacesCount', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'deviceName', 'platform', 'tabsCount', 'workspacesCount', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+        data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 16 &&
+        data.platform in ['windows', 'android', 'macos', 'linux', 'web'] &&
+        data.tabsCount is number && data.tabsCount >= 0 && data.tabsCount <= 5000 &&
+        data.workspacesCount is number && data.workspacesCount >= 0 && data.workspacesCount <= 200 &&
+        data.lastSeenAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 4. User Root Document (/users/{userId}) - Strictly PII Isolated
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwnerUid(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwnerUid(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isOwnerUid(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'syncPrefs', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['vaultSalt', 'vaultVerifier', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'syncPrefs', 'vaultSalt', 'vaultVerifier', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(userId) && isOwnerUid(userId);
+
+      // 5. Bookmarks Subcollection
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwnerUid(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwnerUid(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(bookmarkId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedBookmark(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId);
+
+        allow update: if isValidId(userId) &&
+          isValidId(bookmarkId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedBookmark(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'folder', 'icon', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && isOwnerUid(userId) && hasValidParentAccount(userId);
+      }
+
+      // 6. Reading List Subcollection
+      match /readingList/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwnerUid(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwnerUid(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedReadingItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId);
+
+        allow update: if isValidId(userId) &&
+          isValidId(itemId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedReadingItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'source', 'readTime', 'url', 'articleId', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwnerUid(userId) && hasValidParentAccount(userId);
+      }
+
+      // 7. History Subcollection
+      match /history/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwnerUid(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwnerUid(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedHistoryItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId);
+
+        allow update: if isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedHistoryItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'route', 'time', 'visitedAtMs', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwnerUid(userId) && hasValidParentAccount(userId);
+      }
+
+      // 8. Encrypted Vault Subcollection (Zero plaintext secrets)
+      match /vault/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwnerUid(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwnerUid(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedVaultEntry(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId);
+
+        allow update: if isValidId(userId) &&
+          isValidId(entryId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedVaultEntry(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['domain', 'cipherPayload', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwnerUid(userId) && hasValidParentAccount(userId);
+      }
+
+      // 9. Devices Subcollection (PC & Android presence)
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isOwnerUid(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwnerUid(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedDevice(incoming(), userId) &&
+          incoming().lastSeenAt == request.time &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId);
+
+        allow update: if isValidId(userId) &&
+          isValidId(deviceId) &&
+          isOwnerUid(userId) &&
+          isValidSyncedDevice(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().lastSeenAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentAccount(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'platform', 'tabsCount', 'workspacesCount', 'lastSeenAt', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(deviceId) && isOwnerUid(userId) && hasValidParentAccount(userId);
+      }
+    }
+  }
+}

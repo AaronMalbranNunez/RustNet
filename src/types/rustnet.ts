@@ -49,6 +49,7 @@ export interface BrowserTab {
   muted?: boolean;
   suspended?: boolean;
   profileId?: string;
+  workspaceId?: string;
   lastActiveAt?: number;
 }
 
@@ -229,4 +230,18 @@ export interface PasswordEntry {
   domain: string;
   username: string;
   secret: string;
+  sourceBrowser?: string;
+  updatedAt?: number;
 }
+
+export interface CloudDeviceInfo {
+  id: string;
+  deviceName: string;
+  platform: 'windows' | 'android' | 'macos' | 'linux' | 'web';
+  tabsCount: number;
+  workspacesCount: number;
+  lastSeenAtMs: number;
+}
+
+export type CloudSyncStatus = 'offline' | 'unverified' | 'locked' | 'syncing' | 'synced' | 'error';
+

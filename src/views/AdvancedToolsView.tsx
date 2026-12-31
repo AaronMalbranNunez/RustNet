@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBrowser } from '../context/BrowserContext';
 import { getDesktopBridge } from '../utils/desktopBridge';
+import { getPurposeLabel } from '../utils/workspacePresets';
 import type {
   BlockLogEntry,
   CustomFilterRule,
@@ -31,7 +32,11 @@ export const AdvancedToolsView: React.FC = () => {
   const {
     tabs,
     activeTabId,
+    lang,
     workspaces,
+    activeWorkspaceId,
+    switchWorkspace,
+    setWorkspaceManagerOpen,
     saveWorkspace,
     restoreWorkspace,
     deleteWorkspace,
@@ -909,7 +914,17 @@ export const AdvancedToolsView: React.FC = () => {
       {tab === 'workspaces' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="p-5 rounded-2xl border border-light-outline-variant/50 dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container space-y-3">
-            <h3 className="text-[15px] font-semibold">Workspaces (Grupos de pestañas guardables)</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold">Ventanas de Trabajo (Workspaces estilo Zen)</h3>
+              <button
+                type="button"
+                onClick={() => setWorkspaceManagerOpen(true)}
+                className="h-7 px-2.5 rounded-lg border border-light-outline-variant/60 dark:border-dark-outline-variant text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">tune</span>
+                <span>Configurar</span>
+              </button>
+            </div>
             <div className="flex gap-2">
               <input type="text" value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="Ej: Trabajo, Estudio, Streaming..." className="flex-1 h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px]" />
               <button
@@ -920,26 +935,77 @@ export const AdvancedToolsView: React.FC = () => {
                 }}
                 className="h-9 px-3.5 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold cursor-pointer"
               >
-                Guardar actuales ({tabs.length})
+                Guardar snapshot
               </button>
             </div>
             <div className="space-y-2">
-              {workspaces.length === 0 ? (
-                <div className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant">Aún no guardaste ningún workspace.</div>
-              ) : (
-                workspaces.map((ws) => (
-                  <div key={ws.id} className="p-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-semibold truncate">{ws.name}</div>
-                      <div className="text-[11px] opacity-70">{ws.tabs.length} pestañas · {ws.createdAt}</div>
+              {workspaces.map((ws) => {
+                const isWsActive = ws.id === activeWorkspaceId;
+                const liveCount = tabs.filter((t) => (t.workspaceId || workspaces[0]?.id) === ws.id).length;
+                return (
+                  <div
+                    key={ws.id}
+                    style={isWsActive ? { borderColor: `${ws.color}88` } : undefined}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                      isWsActive
+                        ? 'bg-light-surface-container-low dark:bg-dark-surface-container-high/55'
+                        : 'border-transparent bg-light-surface-container-low dark:bg-dark-surface-container-low'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: `${ws.color}20`, color: ws.color }}
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          {ws.icon || 'workspaces'}
+                        </span>
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[13px] font-semibold truncate">{ws.name}</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ backgroundColor: `${ws.color}18`, color: ws.color }}>
+                            {getPurposeLabel(ws.purpose, lang)}
+                          </span>
+                          {ws.isStartup && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                              Inicio
+                            </span>
+                          )}
+                          {ws.pinnedDefault !== false && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10">
+                              Fijada
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] opacity-70">{liveCount} pestañas · {ws.description || ws.createdAt}</div>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button type="button" onClick={() => restoreWorkspace(ws.id)} className="h-7 px-2.5 rounded-md bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[11px] font-semibold cursor-pointer">Abrir</button>
-                      <button type="button" onClick={() => deleteWorkspace(ws.id)} className="text-[11px] text-red-500 hover:underline cursor-pointer">Borrar</button>
+                      <button
+                        type="button"
+                        onClick={() => (isWsActive ? setWorkspaceManagerOpen(true) : switchWorkspace(ws.id))}
+                        style={!isWsActive ? { backgroundColor: ws.color } : undefined}
+                        className={`h-7 px-2.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                          isWsActive
+                            ? 'border border-light-outline-variant/60 dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface'
+                            : 'text-white'
+                        }`}
+                      >
+                        {isWsActive ? 'Editar' : 'Cambiar'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={workspaces.length <= 1}
+                        onClick={() => deleteWorkspace(ws.id)}
+                        className="text-[11px] text-red-500 hover:underline disabled:opacity-30 cursor-pointer"
+                      >
+                        Borrar
+                      </button>
                     </div>
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
           </div>
 

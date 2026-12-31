@@ -6,10 +6,17 @@ import { ShieldsPopover } from './ShieldsPopover';
 import { DownloadsPopover } from './DownloadsPopover';
 import { SafetyPopover } from './SafetyPopover';
 import { getDesktopBridge } from '../utils/desktopBridge';
+import { startTauriWindowDrag } from '../utils/tauriBridge';
 
 export const BrowserChrome: React.FC = () => {
   const {
     tabs,
+    workspaceTabs,
+    workspaces,
+    activeWorkspaceId,
+    activeWorkspace,
+    switchWorkspace,
+    setWorkspaceManagerOpen,
     activeTab,
     selectTab,
     addNewTab,
@@ -22,6 +29,9 @@ export const BrowserChrome: React.FC = () => {
     toggleReaderMode,
     submitOmnibox,
     lang,
+    setLang,
+    isDark,
+    toggleTheme,
     t,
     shields,
     shieldsOpen,
@@ -128,7 +138,7 @@ export const BrowserChrome: React.FC = () => {
       ro?.disconnect();
       window.removeEventListener('resize', updateTabScrollState);
     };
-  }, [tabs.length, updateTabScrollState]);
+  }, [workspaceTabs.length, activeWorkspaceId, updateTabScrollState]);
 
   useEffect(() => {
     const el = activeTabElRef.current;
@@ -137,7 +147,7 @@ export const BrowserChrome: React.FC = () => {
     }
     const timer = window.setTimeout(updateTabScrollState, 180);
     return () => window.clearTimeout(timer);
-  }, [activeTab.id, tabs.length, updateTabScrollState]);
+  }, [activeTab.id, workspaceTabs.length, activeWorkspaceId, updateTabScrollState]);
 
   const scrollTabStrip = (delta: number) => {
     const el = tabStripRef.current;
@@ -175,6 +185,7 @@ export const BrowserChrome: React.FC = () => {
       )
     : 100;
 
+  const wsTabCountLabel = workspaceTabs.length > 99 ? '∞' : String(workspaceTabs.length);
   const tabCountLabel = tabs.length > 99 ? '∞' : String(tabs.length);
   const isEs = lang === 'es';
   const safetyDotClass =
@@ -380,7 +391,16 @@ export const BrowserChrome: React.FC = () => {
       {/* DESKTOP / PC — 2-row chrome (exact 84px height for Electron CHROME_HEIGHT) */}
       <div className={isAndroid ? 'hidden' : 'hidden sm:block'}>
         {/* Row 1: Tab Strip (draggable title bar region in desktop app) */}
-        <div className="h-[38px] px-3 flex items-center gap-1.5 bg-light-surface-container-high dark:bg-dark-surface-container-lowest border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 [-webkit-app-region:drag]">
+        <div
+          data-tauri-drag-region
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest('button, input, select, a, [role="tab"]')) return;
+            startTauriWindowDrag();
+          }}
+          className="h-[38px] px-3 flex items-center gap-1.5 bg-light-surface-container-high dark:bg-dark-surface-container-lowest border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60 [-webkit-app-region:drag]"
+        >
           {/* Window controls (desktop only): Red = Close, Yellow = Minimize, Green = Maximize */}
           <div className="group/win flex items-center gap-1.5 px-1 shrink-0 [-webkit-app-region:no-drag]">
             <button
@@ -424,6 +444,82 @@ export const BrowserChrome: React.FC = () => {
             </button>
           </div>
 
+          {/* Zen-style Workspace Switcher (unified minimalist capsule) */}
+          <div className="h-[28px] p-[2px] ml-1.5 mr-1 rounded-[9px] flex items-center gap-0.5 bg-black/[0.045] dark:bg-white/[0.05] border border-light-outline-variant/45 dark:border-white/[0.08] shrink-0 [-webkit-app-region:no-drag]">
+            {(() => {
+              const visibleWorkspaces =
+                workspaces.length <= 4
+                  ? workspaces
+                  : [
+                      activeWorkspace,
+                      ...workspaces.filter((w) => w.id !== activeWorkspaceId).slice(0, 2),
+                    ].filter(Boolean);
+              const hiddenCount = Math.max(0, workspaces.length - visibleWorkspaces.length);
+
+              return (
+                <>
+                  {visibleWorkspaces.map((ws) => {
+                    const isWsActive = ws.id === activeWorkspaceId;
+                    const wsCount = tabs.filter((t) => (t.workspaceId || workspaces[0]?.id) === ws.id).length;
+                    return (
+                      <button
+                        key={ws.id}
+                        type="button"
+                        onClick={() => switchWorkspace(ws.id)}
+                        title={`${ws.name}${ws.description ? ` · ${ws.description}` : ''} (${wsCount})`}
+                        aria-pressed={isWsActive}
+                        className={`h-[22px] px-2 rounded-[7px] inline-flex items-center gap-1.5 text-[11.5px] font-medium transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                          isWsActive
+                            ? 'bg-light-surface-container-lowest dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-black/[0.06] dark:ring-white/[0.09]'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span
+                          className={`w-[6px] h-[6px] rounded-full shrink-0 transition-opacity ${
+                            isWsActive ? 'opacity-100' : 'opacity-65'
+                          }`}
+                          style={{
+                            backgroundColor: ws.color,
+                            boxShadow: isWsActive ? `0 0 0 2px ${ws.color}2A` : undefined,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span className={`${isWsActive ? 'inline max-w-[84px]' : 'hidden lg:inline max-w-[68px]'} truncate leading-none`}>
+                          {ws.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <span
+                    className="w-px h-3.5 bg-light-outline-variant/55 dark:bg-white/[0.1] mx-0.5 shrink-0"
+                    aria-hidden="true"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSafetyOpen(false);
+                      setShieldsOpen(false);
+                      setDownloadsOpen(false);
+                      setMobileMenuOpen(false);
+                      setWorkspaceManagerOpen(true);
+                    }}
+                    aria-label={isEs ? 'Gestionar ventanas de trabajo' : 'Manage workspaces'}
+                    title={isEs ? 'Gestionar ventanas de trabajo' : 'Manage workspaces'}
+                    className={`h-[22px] ${hiddenCount > 0 ? 'px-1.5 gap-0.5' : 'w-[22px]'} rounded-[7px] flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors cursor-pointer shrink-0`}
+                  >
+                    {hiddenCount > 0 ? (
+                      <span className="text-[10.5px] font-mono font-semibold leading-none">+{hiddenCount}</span>
+                    ) : (
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                    )}
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+
           {/* Left scroll chevron when many tabs overflow */}
           {canScrollLeft && (
             <button
@@ -444,11 +540,15 @@ export const BrowserChrome: React.FC = () => {
               onWheel={handleTabStripWheel}
               className="min-w-0 flex items-end gap-1 h-full overflow-x-auto no-scrollbar pt-1"
             >
-              {tabs.map((tab) => {
+              {workspaceTabs.map((tab) => {
                 const isActive = tab.id === activeTab.id;
                 const activeBorder = tab.isPrivate
                   ? 'border-t-2 border-brand-purple'
-                  : 'border-t-2 border-light-primary dark:border-electric-blue';
+                  : 'border-t-2';
+                const accentStyle =
+                  isActive && !tab.isPrivate && activeWorkspace?.color
+                    ? { borderTopColor: activeWorkspace.color }
+                    : undefined;
 
                 return (
                   <div
@@ -459,6 +559,7 @@ export const BrowserChrome: React.FC = () => {
                     tabIndex={0}
                     aria-selected={isActive}
                     title={tab.title}
+                    style={accentStyle}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
@@ -475,10 +576,13 @@ export const BrowserChrome: React.FC = () => {
                       className={`material-symbols-outlined text-[15px] shrink-0 ${
                         tab.isPrivate
                           ? 'text-brand-purple'
-                          : isActive
-                          ? 'text-light-primary dark:text-electric-blue'
                           : ''
                       }`}
+                      style={
+                        isActive && !tab.isPrivate && activeWorkspace?.color
+                          ? { color: activeWorkspace.color }
+                          : undefined
+                      }
                       aria-hidden="true"
                     >
                       {tab.suspended ? 'bedtime' : tab.icon}
@@ -553,12 +657,12 @@ export const BrowserChrome: React.FC = () => {
               setDownloadsOpen(false);
               setTabSwitcherOpen(true);
             }}
-            aria-label={`Ver todas las pestañas (${tabs.length})`}
-            title={`Ver todas las pestañas (${tabs.length})`}
+            aria-label={`${activeWorkspace?.name}: ${workspaceTabs.length} (${tabs.length} total)`}
+            title={`${activeWorkspace?.name}: ${workspaceTabs.length} ${isEs ? 'pestañas' : 'tabs'} (${tabs.length} total)`}
             className="h-[26px] px-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-semibold font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high border border-light-outline-variant/50 dark:border-dark-outline-variant/70 transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag] tabular-nums"
           >
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">grid_view</span>
-            <span>{tabCountLabel}</span>
+            <span>{wsTabCountLabel}</span>
           </button>
 
           {/* Private Tab trigger */}
@@ -863,6 +967,31 @@ export const BrowserChrome: React.FC = () => {
                 <PWAInstallButton compact />
               </div>
             )}
+
+            {/* Live Language Selector (EN / ES / PT / FR) */}
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as LangCode)}
+              aria-label={t('languageLabel')}
+              title={t('languageLabel')}
+              className="hidden md:block h-7 px-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/55 dark:border-dark-outline-variant/75 text-[10.5px] font-mono font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue cursor-pointer shrink-0 focus:outline-none"
+            >
+              <option value="en">EN</option>
+              <option value="es">ES</option>
+              <option value="pt">PT</option>
+              <option value="fr">FR</option>
+            </select>
+
+            {/* Contrast Light / Dark Theme Toggle (matches reference setup bar) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? t('lightMode') : t('darkMode')}
+              title={isDark ? t('lightMode') : t('darkMode')}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer shrink-0"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">contrast</span>
+            </button>
 
             {/* Settings quick button */}
             <button

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import { I18N } from '../data/i18n';
 import {
   INITIAL_BANGS,
@@ -13,23 +14,70 @@ import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '.
 import { getDesktopBridge, isDesktopBrowser, type VideoDownloadQuality } from '../utils/desktopBridge';
 import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
 import { evaluateSiteSafety, type SiteSafetyResult } from '../utils/siteSafety';
+import { applyDarkPaletteToRoot, DARK_PALETTES, getDarkPalette, type DarkPaletteId } from '../utils/darkPalettes';
+import { getClickOrigin, runThemeRevealTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
+import {
+  buildGoogleSearchUrl,
+  detectNetworkRegionWeb,
+  getRegionProfileForCountry,
+  inferRegionFromEnvironment,
+  normalizeUrlForRegion,
+  type NetworkRegionState,
+} from '../utils/networkRegion';
+import type { User } from 'firebase/auth';
 import type { AuditViewportPreset, SiteAuditReport } from '../types/audit';
-import type { ProfileItem, SplitViewState, WorkspaceItem } from '../types/powerTools';
+import type { ProfileItem, SplitViewState, WorkspaceItem, WorkspacePurpose } from '../types/powerTools';
 import type {
   BangItem,
   BookmarkItem,
   BrowserTab,
+  CloudDeviceInfo,
+  CloudSyncStatus,
   DownloadItem,
   ExtensionItem,
   HistoryEntryPoint,
   HistoryItem,
   LangCode,
+  PasswordEntry,
   PrivacySettings,
   ReadingListItem,
   RouteId,
   ShieldsState,
   SyncSettings,
 } from '../types/rustnet';
+import {
+  decryptCloudVaultDocs,
+  deleteBookmarkFromCloud,
+  deleteHistoryFromCloud,
+  deleteReadingItemFromCloud,
+  deleteVaultEntryFromCloud,
+  ensureUserAccountDoc,
+  initCloudConnectionProbe,
+  pushBookmarksBatchToCloud,
+  pushHistoryBatchToCloud,
+  pushVaultBatchToCloud,
+  refreshVerifiedUser,
+  registerDeviceInCloud,
+  resendVerification,
+  saveSyncPrefsToCloud,
+  saveVaultConfigToCloud,
+  signInWithEmail,
+  signInWithGooglePopup,
+  signOutCloud,
+  signUpWithEmail,
+  subscribeAuthState,
+  subscribeUserCloudCollections,
+  upsertBookmarkToCloud,
+  upsertReadingItemToCloud,
+  type CloudUserDoc,
+  type RawVaultCloudDoc,
+} from '../services/cloudSync';
+import {
+  createVaultVerifier,
+  deriveVaultKey,
+  generateSaltB64,
+  verifyVaultKey,
+} from '../utils/vaultCrypto';
 
 interface NavigateOptions {
   query?: string;
@@ -45,7 +93,12 @@ interface BrowserContextValue {
   setLang: (lang: LangCode) => void;
   t: (key: string) => string;
   isDark: boolean;
-  toggleTheme: () => void;
+  toggleTheme: (ev?: ThemeTransitionOrigin | React.MouseEvent) => void;
+  darkPalette: DarkPaletteId;
+  setDarkPalette: (palette: DarkPaletteId, ev?: ThemeTransitionOrigin | React.MouseEvent) => void;
+  setupCompleted: boolean;
+  completeSetup: (selectedLang: LangCode, selectedPalette?: DarkPaletteId) => void;
+  openSetup: () => void;
   tabs: BrowserTab[];
   activeTabId: string;
   activeTab: BrowserTab;
@@ -88,6 +141,7 @@ interface BrowserContextValue {
   bookmarks: BookmarkItem[];
   addBookmark: (bm: Omit<BookmarkItem, 'id'>) => void;
   deleteBookmark: (id: string) => void;
+  importBookmarksBatch: (items: Array<Omit<BookmarkItem, 'id'>>) => number;
   isCurrentBookmarked: boolean;
   toggleCurrentBookmark: () => void;
   readingList: ReadingListItem[];
@@ -110,9 +164,29 @@ interface BrowserContextValue {
   startTurboDownload: (url: string, filename?: string, quality?: VideoDownloadQuality) => Promise<{ ok: boolean; error?: string }>;
   openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
+  importHistoryBatch: (items: HistoryItem[]) => number;
   removeHistoryItem: (id: string) => void;
   clearHistory: () => void;
   clearAllBrowsingData: () => void;
+  vaultPasswords: PasswordEntry[];
+  addVaultPassword: (entry: Omit<PasswordEntry, 'id'>) => Promise<void>;
+  importVaultPasswords: (entries: PasswordEntry[], sourceLabel?: string) => Promise<number>;
+  deleteVaultPassword: (id: string) => Promise<void>;
+  authUser: User | null;
+  authReady: boolean;
+  cloudProfile: CloudUserDoc | null;
+  cloudDevices: CloudDeviceInfo[];
+  cloudSyncStatus: CloudSyncStatus;
+  vaultUnlocked: boolean;
+  signUpCloudAccount: (email: string, password: string, displayName: string) => Promise<{ ok: boolean; error?: string }>;
+  signInCloudAccount: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signInWithGoogleAccount: () => Promise<{ ok: boolean; error?: string }>;
+  resendCloudVerification: () => Promise<void>;
+  refreshCloudVerification: () => Promise<boolean>;
+  signOutCloudAccount: () => Promise<void>;
+  setupOrUnlockVault: (passphrase: string) => Promise<{ ok: boolean; error?: string }>;
+  lockVault: () => void;
+  syncNowToCloud: () => Promise<void>;
   extensions: ExtensionItem[];
   devMode: boolean;
   setDevMode: (val: boolean) => void;
@@ -136,6 +210,27 @@ interface BrowserContextValue {
   omniboxFocusNonce: number;
   // Intermediate & Advanced Tools
   workspaces: WorkspaceItem[];
+  activeWorkspaceId: string;
+  activeWorkspace: WorkspaceItem;
+  workspaceTabs: BrowserTab[];
+  workspaceManagerOpen: boolean;
+  setWorkspaceManagerOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  switchWorkspace: (id: string) => void;
+  createWorkspace: (input: {
+    name: string;
+    purpose?: WorkspacePurpose;
+    description?: string;
+    icon?: string;
+    color?: string;
+    pinnedDefault?: boolean;
+    isStartup?: boolean;
+    switchTo?: boolean;
+  }) => WorkspaceItem | null;
+  updateWorkspace: (
+    id: string,
+    patch: Partial<Pick<WorkspaceItem, 'name' | 'purpose' | 'description' | 'icon' | 'color' | 'pinnedDefault' | 'isStartup'>>
+  ) => void;
+  moveTabToWorkspace: (tabId: string, targetWorkspaceId: string) => void;
   saveWorkspace: (name: string, color?: string) => void;
   restoreWorkspace: (id: string) => void;
   deleteWorkspace: (id: string) => void;
@@ -161,6 +256,10 @@ interface BrowserContextValue {
   captureScreenshot: (tabId?: string) => void;
   exportPdf: (tabId?: string) => void;
   clearCurrentSiteData: (tabId?: string) => Promise<void>;
+  networkRegion: NetworkRegionState;
+  refreshNetworkRegion: () => Promise<NetworkRegionState>;
+  setNetworkRegionCountry: (mode: string) => Promise<NetworkRegionState>;
+  clearGoogleLangCookies: () => Promise<void>;
 }
 
 const DEFAULT_PRIVACY: PrivacySettings = {
@@ -253,7 +352,14 @@ function getRouteMeta(route: RouteId, query?: string, articleId?: string, lang: 
   }
 }
 
-function makeTab(id: string, route: RouteId, query = 'rust programming language', articleId = 'memory-safety', isPrivate = false): BrowserTab {
+function makeTab(
+  id: string,
+  route: RouteId,
+  query = 'rust programming language',
+  articleId = 'memory-safety',
+  isPrivate = false,
+  workspaceId?: string
+): BrowserTab {
   const meta = getRouteMeta(route, query, articleId);
   const entry: HistoryEntryPoint = { route, url: meta.url, query, articleId, title: meta.title };
   return {
@@ -265,9 +371,160 @@ function makeTab(id: string, route: RouteId, query = 'rust programming language'
     query,
     articleId,
     isPrivate,
+    workspaceId,
     history: [entry],
     historyIndex: 0,
   };
+}
+
+const DEFAULT_WORKSPACES: WorkspaceItem[] = [
+  {
+    id: 'ws-work',
+    name: 'Trabajo',
+    purpose: 'work',
+    description: 'Productividad y enfoque',
+    icon: 'work',
+    color: '#3B82F6',
+    pinnedDefault: true,
+    isStartup: true,
+    tabs: [],
+    createdAt: new Date().toLocaleDateString(),
+  },
+  {
+    id: 'ws-chill',
+    name: 'Chill',
+    purpose: 'chill',
+    description: 'Streaming, música y ocio',
+    icon: 'weekend',
+    color: '#A855F7',
+    pinnedDefault: true,
+    isStartup: false,
+    tabs: [],
+    createdAt: new Date().toLocaleDateString(),
+  },
+];
+
+function inferPurposeFromName(name: string): WorkspacePurpose {
+  const n = name.toLowerCase();
+  if (n.includes('trabaj') || n.includes('work') || n.includes('ofi')) return 'work';
+  if (n.includes('chill') || n.includes('ocio') || n.includes('relax') || n.includes('stream')) return 'chill';
+  if (n.includes('estud') || n.includes('study') || n.includes('uni')) return 'study';
+  if (n.includes('dev') || n.includes('code') || n.includes('prog')) return 'dev';
+  if (n.includes('gam') || n.includes('jueg')) return 'gaming';
+  if (n.includes('pers') || n.includes('casa') || n.includes('home')) return 'personal';
+  return 'custom';
+}
+
+function loadInitialWorkspaces(): WorkspaceItem[] {
+  const saved = readJson<WorkspaceItem[]>('rustnet_workspaces', []);
+  if (!Array.isArray(saved) || saved.length === 0) {
+    return DEFAULT_WORKSPACES.map((w) => ({ ...w, tabs: [...w.tabs] }));
+  }
+  const normalized = saved.map((w) => ({
+    ...w,
+    icon: w.icon || 'workspaces',
+    color: w.color || '#3B82F6',
+    purpose: w.purpose || inferPurposeFromName(w.name || ''),
+    pinnedDefault: w.pinnedDefault !== undefined ? Boolean(w.pinnedDefault) : true,
+    isStartup: Boolean(w.isStartup),
+    tabs: Array.isArray(w.tabs) ? w.tabs : [],
+  }));
+  if (!normalized.some((w) => w.isStartup)) {
+    normalized[0].isStartup = true;
+    normalized[0].pinnedDefault = true;
+  }
+  return normalized;
+}
+
+interface PersistedWorkspaceTabsPayload {
+  tabs?: BrowserTab[];
+  activeByWorkspace?: Record<string, string>;
+}
+
+function loadInitialTabsState(wsList: WorkspaceItem[]): {
+  tabs: BrowserTab[];
+  activeWorkspaceId: string;
+  activeTabId: string;
+} {
+  const startupWs = wsList.find((w) => w.isStartup);
+  const savedWsId = localStorage.getItem('rustnet_active_workspace_id');
+  const activeWorkspaceId =
+    (startupWs && startupWs.id) ||
+    (savedWsId && wsList.some((w) => w.id === savedWsId) ? savedWsId : wsList[0].id);
+
+  const fallbackWsId = wsList[0].id;
+  const persisted = readJson<PersistedWorkspaceTabsPayload | null>('rustnet_workspace_tabs_v1', null);
+  const pinnedIds = new Set(wsList.filter((w) => w.pinnedDefault !== false).map((w) => w.id));
+  pinnedIds.add(activeWorkspaceId);
+
+  let nextTabs: BrowserTab[] = [];
+  if (persisted && Array.isArray(persisted.tabs) && persisted.tabs.length > 0) {
+    nextTabs = persisted.tabs
+      .map((t) => {
+        const wsId = t.workspaceId && wsList.some((w) => w.id === t.workspaceId) ? t.workspaceId : fallbackWsId;
+        return {
+          ...t,
+          workspaceId: wsId,
+          webLoading: false,
+          suspended: false,
+          audible: false,
+          history: Array.isArray(t.history) && t.history.length > 0
+            ? t.history
+            : [{ route: t.route, url: t.url, query: t.query, articleId: t.articleId, title: t.title, webUrl: t.webUrl }],
+          historyIndex: typeof t.historyIndex === 'number' ? Math.max(0, t.historyIndex) : 0,
+        };
+      })
+      .filter((t) => pinnedIds.has(t.workspaceId || fallbackWsId));
+  } else {
+    const workWs = wsList.find((w) => w.id === 'ws-work') || wsList[0];
+    const chillWs = wsList.find((w) => w.id === 'ws-chill');
+    nextTabs = [
+      makeTab('tab-1', 'newtab', 'rust async', 'memory-safety', false, workWs.id),
+      makeTab('tab-2', 'reader', 'rust programming language', 'memory-safety', false, workWs.id),
+      makeTab('tab-3', 'search', 'crates.io — tokio', 'memory-safety', false, workWs.id),
+    ];
+    if (chillWs && chillWs.id !== workWs.id) {
+      nextTabs.push(makeTab('tab-chill-1', 'newtab', 'chill', 'memory-safety', false, chillWs.id));
+    }
+  }
+
+  // Ensure every pinned default workspace (and the active workspace) has at least 1 live tab
+  for (const ws of wsList) {
+    if (!pinnedIds.has(ws.id)) continue;
+    const hasTab = nextTabs.some((t) => t.workspaceId === ws.id);
+    if (!hasTab) {
+      if (ws.tabs && ws.tabs.length > 0) {
+        const hydrated = ws.tabs.map((snap, idx) => {
+          const tid = `tab-${ws.id}-${idx}-${Date.now().toString(36)}`;
+          const isHttp = /^https?:\/\//i.test(snap.url);
+          const tab = makeTab(
+            tid,
+            isHttp ? 'web' : ((snap.route === 'web' ? 'newtab' : snap.route || 'newtab') as RouteId),
+            snap.url,
+            'memory-safety',
+            Boolean(snap.isPrivate),
+            ws.id
+          );
+          tab.title = snap.title || tab.title;
+          if (isHttp) tab.webUrl = snap.url;
+          return tab;
+        });
+        nextTabs.push(...hydrated);
+      } else {
+        nextTabs.push(makeTab(`tab-${ws.id}-init`, 'newtab', 'rust async', 'memory-safety', false, ws.id));
+      }
+    }
+  }
+
+  const wsTabs = nextTabs.filter((t) => t.workspaceId === activeWorkspaceId);
+  const preferredTabId =
+    persisted?.activeByWorkspace?.[activeWorkspaceId] ||
+    wsList.find((w) => w.id === activeWorkspaceId)?.lastActiveTabId;
+  const activeTabId =
+    (preferredTabId && wsTabs.some((t) => t.id === preferredTabId) ? preferredTabId : wsTabs[0]?.id) ||
+    nextTabs[0].id;
+
+  return { tabs: nextTabs, activeWorkspaceId, activeTabId };
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -293,12 +550,29 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return saved ? saved === 'dark' : true;
   });
 
-  const [tabs, setTabs] = useState<BrowserTab[]>(() => [
-    makeTab('tab-1', 'newtab', 'rust async'),
-    makeTab('tab-2', 'reader', 'rust programming language', 'memory-safety'),
-    makeTab('tab-3', 'search', 'crates.io — tokio'),
-  ]);
-  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
+  const [darkPalette, setDarkPaletteState] = useState<DarkPaletteId>(() => {
+    const saved = localStorage.getItem('rustnet_dark_palette');
+    return DARK_PALETTES.some((p) => p.id === saved) ? (saved as DarkPaletteId) : 'obsidian-cyan';
+  });
+
+  const [setupCompleted, setSetupCompleted] = useState<boolean>(() => {
+    return localStorage.getItem('rustnet_setup_done') === '1';
+  });
+
+  const initialWorkspaceBundle = React.useMemo(() => {
+    const ws = loadInitialWorkspaces();
+    const state = loadInitialTabsState(ws);
+    return { ws, ...state };
+  }, []);
+
+  const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>(() => initialWorkspaceBundle.ws);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => initialWorkspaceBundle.activeWorkspaceId);
+  const [workspaceManagerOpen, setWorkspaceManagerOpen] = useState(false);
+
+  const [tabs, setTabs] = useState<BrowserTab[]>(() => initialWorkspaceBundle.tabs);
+  const [activeTabId, setActiveTabId] = useState<string>(() => initialWorkspaceBundle.activeTabId);
+  const activeWorkspaceIdRef = React.useRef(activeWorkspaceId);
+  activeWorkspaceIdRef.current = activeWorkspaceId;
   const [omniboxFocusNonce, setOmniboxFocusNonce] = useState<number>(1);
 
   const [shieldsOpen, setShieldsOpen] = useState(false);
@@ -343,6 +617,19 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return 'best';
   });
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>(() => readJson('rustnet_history', INITIAL_HISTORY));
+  const [vaultPasswords, setVaultPasswords] = useState<PasswordEntry[]>(() =>
+    readJson<PasswordEntry[]>('rustnet_vault_passwords_v1', [])
+  );
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudProfile, setCloudProfile] = useState<CloudUserDoc | null>(null);
+  const [cloudDevices, setCloudDevices] = useState<CloudDeviceInfo[]>([]);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('offline');
+  const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
+  const rawVaultCloudRef = React.useRef<RawVaultCloudDoc[]>([]);
+  const vaultKeyRef = React.useRef<CryptoKey | null>(null);
+  vaultKeyRef.current = vaultKey;
+
   const [extensions, setExtensions] = useState<ExtensionItem[]>(() => {
     const saved = readJson<ExtensionItem[]>('rustnet_extensions', INITIAL_EXTENSIONS);
     const existingIds = new Set(saved.map((e) => e.id));
@@ -359,9 +646,6 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [auditReport, setAuditReport] = useState<SiteAuditReport | null>(null);
   const [auditRunning, setAuditRunning] = useState(false);
 
-  const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>(() =>
-    readJson<WorkspaceItem[]>('rustnet_workspaces', [])
-  );
   const [profiles, setProfiles] = useState<ProfileItem[]>(() =>
     readJson<ProfileItem[]>('rustnet_profiles', [
       { id: 'default', name: 'Principal', color: '#3B82F6', icon: 'person' },
@@ -381,12 +665,129 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return Number.isFinite(raw) && raw >= 0 ? raw : 0;
   });
 
-  useEffect(() => {
-    installLocalAuditCollectors();
+  const [networkRegion, setNetworkRegion] = useState<NetworkRegionState>(() => {
+    const saved = readJson<NetworkRegionState | null>('rustnet_network_region_v1', null);
+    if (saved && saved.countryCode) return saved;
+    return inferRegionFromEnvironment(lang);
+  });
+  const networkRegionRef = React.useRef<NetworkRegionState>(networkRegion);
+  networkRegionRef.current = networkRegion;
+
+  const pushRegionToBridge = useCallback((reg: NetworkRegionState) => {
+    getDesktopBridge()?.setRegionConfig?.({
+      countryCode: reg.countryCode,
+      hl: reg.hl,
+      gl: reg.gl,
+      googleDomain: reg.googleDomain,
+      acceptLanguage: reg.acceptLanguage,
+    });
   }, []);
+
+  const refreshNetworkRegion = useCallback(async (): Promise<NetworkRegionState> => {
+    const bridge = getDesktopBridge();
+    let next: NetworkRegionState;
+    if (bridge?.refreshNetworkRegion) {
+      next = await bridge.refreshNetworkRegion();
+    } else {
+      next = await detectNetworkRegionWeb(lang);
+    }
+    if (next && next.countryCode) {
+      setNetworkRegion(next);
+      try {
+        localStorage.setItem('rustnet_network_region_v1', JSON.stringify(next));
+      } catch {}
+      pushRegionToBridge(next);
+    }
+    return next || networkRegionRef.current;
+  }, [lang, pushRegionToBridge]);
+
+  const setNetworkRegionCountry = useCallback(
+    async (mode: string): Promise<NetworkRegionState> => {
+      const clean = String(mode || 'auto').trim();
+      const bridge = getDesktopBridge();
+      let next: NetworkRegionState;
+      if (bridge?.setNetworkRegionOverride) {
+        next = await bridge.setNetworkRegionOverride(clean);
+      } else if (!clean || clean.toLowerCase() === 'auto') {
+        next = await detectNetworkRegionWeb(lang);
+      } else {
+        const prof = getRegionProfileForCountry(clean);
+        next = {
+          ...prof,
+          mode: clean.toUpperCase(),
+          ip: networkRegionRef.current.ip || '',
+          source: 'manual',
+          detectedAt: Date.now(),
+        };
+      }
+      setNetworkRegion(next);
+      try {
+        localStorage.setItem('rustnet_network_region_v1', JSON.stringify(next));
+      } catch {}
+      pushRegionToBridge(next);
+      return next;
+    },
+    [lang, pushRegionToBridge]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
+  }, []);
+
+  const clearGoogleLangCookies = useCallback(async (): Promise<void> => {
+    const bridge = getDesktopBridge();
+    if (bridge?.clearGoogleLangCookies) {
+      await bridge.clearGoogleLangCookies().catch(() => {});
+    }
+    showToast(
+      lang === 'es'
+        ? `Idioma de Google/Gmail sincronizado con ${networkRegionRef.current.countryName}`
+        : `Google/Gmail locale synced to ${networkRegionRef.current.countryName}`
+    );
+  }, [lang, showToast]);
+
+  useEffect(() => {
+    installLocalAuditCollectors();
+    initCloudConnectionProbe();
+    pushRegionToBridge(networkRegionRef.current);
+
+    const bridge = getDesktopBridge();
+    const unsubRegion = bridge?.onRegionUpdated?.((reg) => {
+      if (reg && reg.countryCode) {
+        setNetworkRegion(reg);
+        try {
+          localStorage.setItem('rustnet_network_region_v1', JSON.stringify(reg));
+        } catch {}
+      }
+    });
+
+    if (bridge?.getNetworkRegion) {
+      bridge
+        .getNetworkRegion()
+        .then((reg) => {
+          if (reg && reg.countryCode) {
+            setNetworkRegion(reg);
+            try {
+              localStorage.setItem('rustnet_network_region_v1', JSON.stringify(reg));
+            } catch {}
+          }
+        })
+        .catch(() => {});
+    } else if (networkRegionRef.current.mode === 'auto') {
+      detectNetworkRegionWeb(lang)
+        .then((reg) => {
+          setNetworkRegion(reg);
+          try {
+            localStorage.setItem('rustnet_network_region_v1', JSON.stringify(reg));
+          } catch {}
+          pushRegionToBridge(reg);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      if (unsubRegion) unsubRegion();
+    };
   }, []);
 
   useEffect(() => {
@@ -395,11 +796,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Apply theme class to document root
+  // Apply theme class & active dark palette tokens to document root
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem('rustnet_theme', isDark ? 'dark' : 'light');
-  }, [isDark]);
+    localStorage.setItem('rustnet_dark_palette', darkPalette);
+    applyDarkPaletteToRoot(darkPalette, isDark);
+  }, [isDark, darkPalette]);
 
   // Apply language & localize built-in tab titles
   useEffect(() => {
@@ -445,11 +848,45 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     localStorage.setItem('rustnet_history', JSON.stringify(historyItems));
   }, [historyItems]);
   useEffect(() => {
+    try {
+      localStorage.setItem('rustnet_vault_passwords_v1', JSON.stringify(vaultPasswords));
+    } catch {}
+  }, [vaultPasswords]);
+  useEffect(() => {
     localStorage.setItem('rustnet_extensions', JSON.stringify(extensions));
   }, [extensions]);
   useEffect(() => {
     localStorage.setItem('rustnet_workspaces', JSON.stringify(workspaces));
   }, [workspaces]);
+  useEffect(() => {
+    localStorage.setItem('rustnet_active_workspace_id', activeWorkspaceId);
+  }, [activeWorkspaceId]);
+  useEffect(() => {
+    try {
+      const pinnedIds = new Set(workspaces.filter((w) => w.pinnedDefault !== false).map((w) => w.id));
+      pinnedIds.add(activeWorkspaceId);
+      const persistableTabs = tabs
+        .filter((t) => pinnedIds.has(t.workspaceId || workspaces[0]?.id || 'ws-work'))
+        .map((t) => ({
+          ...t,
+          webLoading: false,
+          suspended: false,
+          audible: false,
+          history: (t.history || []).slice(-12),
+        }));
+      const activeByWorkspace: Record<string, string> = {};
+      for (const ws of workspaces) {
+        if (ws.id === activeWorkspaceId) activeByWorkspace[ws.id] = activeTabId;
+        else if (ws.lastActiveTabId) activeByWorkspace[ws.id] = ws.lastActiveTabId;
+      }
+      localStorage.setItem(
+        'rustnet_workspace_tabs_v1',
+        JSON.stringify({ tabs: persistableTabs, activeByWorkspace })
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [tabs, activeWorkspaceId, activeTabId, workspaces]);
   useEffect(() => {
     localStorage.setItem('rustnet_profiles', JSON.stringify(profiles));
   }, [profiles]);
@@ -540,11 +977,104 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [lang]
   );
 
-  const toggleTheme = useCallback(() => setIsDark((prev) => !prev), []);
+  const toggleTheme = useCallback(
+    (ev?: ThemeTransitionOrigin | React.MouseEvent) => {
+      const nextDark = !isDark;
+      const spec = getDarkPalette(darkPalette);
+      const origin = getClickOrigin(ev);
+      runThemeRevealTransition(
+        {
+          origin,
+          accent: nextDark ? spec.tokens.accent : '#0060AC',
+          accentSoft: nextDark ? spec.tokens.accentSoft : '#60A5FA',
+        },
+        () => {
+          flushSync(() => {
+            setIsDark(nextDark);
+          });
+          document.documentElement.classList.toggle('dark', nextDark);
+          localStorage.setItem('rustnet_theme', nextDark ? 'dark' : 'light');
+          applyDarkPaletteToRoot(darkPalette, nextDark);
+        }
+      );
+    },
+    [darkPalette, isDark]
+  );
 
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0];
+  const setDarkPalette = useCallback(
+    (palette: DarkPaletteId, ev?: ThemeTransitionOrigin | React.MouseEvent) => {
+      if (isDark && darkPalette === palette) return;
+      const spec = getDarkPalette(palette);
+      const origin = getClickOrigin(ev);
+      runThemeRevealTransition(
+        {
+          origin,
+          accent: spec.tokens.accent,
+          accentSoft: spec.tokens.accentSoft,
+        },
+        () => {
+          flushSync(() => {
+            setDarkPaletteState(palette);
+            setIsDark(true);
+          });
+          document.documentElement.classList.toggle('dark', true);
+          localStorage.setItem('rustnet_theme', 'dark');
+          localStorage.setItem('rustnet_dark_palette', palette);
+          applyDarkPaletteToRoot(palette, true);
+        }
+      );
+    },
+    [darkPalette, isDark]
+  );
+
+  const completeSetup = useCallback((selectedLang: LangCode, selectedPalette?: DarkPaletteId) => {
+    setLangState(selectedLang);
+    if (selectedPalette) {
+      setDarkPaletteState(selectedPalette);
+      setIsDark(true);
+    }
+    try {
+      localStorage.setItem('rustnet_lang', selectedLang);
+      if (selectedPalette) {
+        localStorage.setItem('rustnet_dark_palette', selectedPalette);
+        localStorage.setItem('rustnet_theme', 'dark');
+      }
+      localStorage.setItem('rustnet_setup_done', '1');
+    } catch {}
+    getDesktopBridge()?.setLang?.(selectedLang);
+    setSetupCompleted(true);
+  }, []);
+
+  const openSetup = useCallback(() => {
+    setSetupCompleted(false);
+  }, []);
+
+  const defaultWorkspaceId = workspaces[0]?.id || 'ws-work';
+  const activeWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0] || DEFAULT_WORKSPACES[0],
+    [workspaces, activeWorkspaceId]
+  );
+  const workspaceTabs = useMemo(
+    () => tabs.filter((tab) => (tab.workspaceId || defaultWorkspaceId) === activeWorkspaceId),
+    [tabs, activeWorkspaceId, defaultWorkspaceId]
+  );
+  const activeTab =
+    workspaceTabs.find((tab) => tab.id === activeTabId) ||
+    workspaceTabs[0] ||
+    tabs.find((tab) => tab.id === activeTabId) ||
+    tabs[0];
 
   const selectTab = useCallback((id: string) => {
+    const target = tabs.find((t) => t.id === id);
+    if (target) {
+      const targetWs = target.workspaceId || defaultWorkspaceId;
+      if (targetWs !== activeWorkspaceId) {
+        setWorkspaces((prev) =>
+          prev.map((w) => (w.id === activeWorkspaceId ? { ...w, lastActiveTabId: activeTabId } : w))
+        );
+        setActiveWorkspaceId(targetWs);
+      }
+    }
     setActiveTabId(id);
     setShieldsOpen(false);
     setSafetyOpen(false);
@@ -559,21 +1089,24 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return updated;
       })
     );
-  }, [activeProfileId]);
+  }, [activeProfileId, activeTabId, activeWorkspaceId, defaultWorkspaceId, tabs]);
 
-  const addNewTab = useCallback((options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string }) => {
+  const addNewTab = useCallback((options?: { isPrivate?: boolean; route?: RouteId; query?: string; articleId?: string; workspaceId?: string }) => {
     const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const isPrivate = Boolean(options?.isPrivate);
     const route = options?.route || (isPrivate ? 'private' : 'newtab');
-    const tab = makeTab(id, route, options?.query || 'rust programming language', options?.articleId || 'memory-safety', isPrivate);
+    const wsId = options?.workspaceId || activeWorkspaceId;
+    const tab = makeTab(id, route, options?.query || 'rust programming language', options?.articleId || 'memory-safety', isPrivate, wsId);
     setTabs((prev) => [...prev, tab]);
-    setActiveTabId(id);
+    if (wsId === activeWorkspaceId) {
+      setActiveTabId(id);
+    }
     setShieldsOpen(false);
     setSafetyOpen(false);
     if (route === 'newtab' || route === 'private') {
       setOmniboxFocusNonce((n) => n + 1);
     }
-  }, []);
+  }, [activeWorkspaceId]);
 
   const isDesktop = isDesktopBrowser();
 
@@ -581,41 +1114,52 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (id: string) => {
       getDesktopBridge()?.closeTab(id);
       setTabs((prev) => {
-        if (prev.length === 1) {
-          const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
-          setActiveTabId(fresh.id);
-          setOmniboxFocusNonce((n) => n + 1);
-          return [fresh];
+        const closing = prev.find((t) => t.id === id);
+        if (!closing) return prev;
+        const wsId = closing.workspaceId || defaultWorkspaceId;
+        const sameWsTabs = prev.filter((t) => (t.workspaceId || defaultWorkspaceId) === wsId);
+        if (sameWsTabs.length === 1) {
+          const fresh = makeTab(`tab-${Date.now()}`, 'newtab', 'rust programming language', 'memory-safety', false, wsId);
+          if (wsId === activeWorkspaceId || activeTabId === id) {
+            setActiveTabId(fresh.id);
+            setOmniboxFocusNonce((n) => n + 1);
+          }
+          return prev.map((t) => (t.id === id ? fresh : t));
         }
-        const idx = prev.findIndex((t) => t.id === id);
+        const idx = sameWsTabs.findIndex((t) => t.id === id);
+        const nextSameWs = sameWsTabs.filter((t) => t.id !== id);
         const next = prev.filter((t) => t.id !== id);
         if (activeTabId === id) {
-          const neighbor = next[Math.max(0, idx - 1)] || next[0];
+          const neighbor = nextSameWs[Math.max(0, idx - 1)] || nextSameWs[0];
           setActiveTabId(neighbor.id);
         }
         return next;
       });
     },
-    [activeTabId]
+    [activeTabId, activeWorkspaceId, defaultWorkspaceId]
   );
 
   const closeTabsByGroup = useCallback((isPrivate: boolean) => {
     setTabs((prev) => {
-      const closing = prev.filter((t) => Boolean(t.isPrivate) === isPrivate);
+      const closing = prev.filter(
+        (t) => (t.workspaceId || defaultWorkspaceId) === activeWorkspaceId && Boolean(t.isPrivate) === isPrivate
+      );
       const bridge = getDesktopBridge();
       closing.forEach((t) => bridge?.closeTab(t.id));
-      const remaining = prev.filter((t) => Boolean(t.isPrivate) !== isPrivate);
-      if (remaining.length === 0) {
-        const fresh = makeTab(`tab-${Date.now()}`, 'newtab');
+      const closingIds = new Set(closing.map((t) => t.id));
+      const remaining = prev.filter((t) => !closingIds.has(t.id));
+      const remainingInWs = remaining.filter((t) => (t.workspaceId || defaultWorkspaceId) === activeWorkspaceId);
+      if (remainingInWs.length === 0) {
+        const fresh = makeTab(`tab-${Date.now()}`, 'newtab', 'rust programming language', 'memory-safety', false, activeWorkspaceId);
         setActiveTabId(fresh.id);
-        return [fresh];
+        return [...remaining, fresh];
       }
-      if (!remaining.some((t) => t.id === activeTabId)) {
-        setActiveTabId(remaining[0].id);
+      if (!remainingInWs.some((t) => t.id === activeTabId)) {
+        setActiveTabId(remainingInWs[0].id);
       }
       return remaining;
     });
-  }, [activeTabId]);
+  }, [activeTabId, activeWorkspaceId, defaultWorkspaceId]);
 
   // Sync Electron WebContentsView visibility with active tab & overlays
   const prevTabRouteRef = React.useRef<{ id: string; route: RouteId }>({ id: activeTab.id, route: activeTab.route });
@@ -638,15 +1182,27 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const bridge = getDesktopBridge();
     if (!bridge) return;
     bridge.setOverlayOpen(
-      shieldsOpen ||
+      !setupCompleted ||
+        shieldsOpen ||
         safetyOpen ||
         downloadsOpen ||
         tabSwitcherOpen ||
         mobileMenuOpen ||
         contextMenuOpen ||
-        commandPaletteOpen
+        commandPaletteOpen ||
+        workspaceManagerOpen
     );
-  }, [shieldsOpen, safetyOpen, downloadsOpen, tabSwitcherOpen, mobileMenuOpen, contextMenuOpen, commandPaletteOpen]);
+  }, [
+    setupCompleted,
+    shieldsOpen,
+    safetyOpen,
+    downloadsOpen,
+    tabSwitcherOpen,
+    mobileMenuOpen,
+    contextMenuOpen,
+    commandPaletteOpen,
+    workspaceManagerOpen,
+  ]);
 
   const tRef = React.useRef(t);
   tRef.current = t;
@@ -683,7 +1239,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const unsubNewTab = bridge.onOpenUrlInNewTab(({ url, isPrivate }) => {
       const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const tab = makeTab(id, 'web', url, undefined, isPrivate);
+      const tab = makeTab(id, 'web', url, undefined, isPrivate, activeWorkspaceIdRef.current);
       tab.webUrl = url;
       tab.profileId = activeProfileId;
       tab.lastActiveAt = Date.now();
@@ -854,8 +1410,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (route: RouteId) => {
       setShieldsOpen(false);
       setSafetyOpen(false);
-      // Reuse an already-open tab for the same settings/tools group so the video tab stays intact
-      const existing = tabs.find((tab) =>
+      // Reuse an already-open tab in the active workspace so each window stays independent
+      const existing = workspaceTabs.find((tab) =>
         route.startsWith('settings-') ? tab.route.startsWith('settings-') : tab.route === route
       );
       if (existing) {
@@ -874,13 +1430,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       addNewTab({ route });
     },
-    [tabs, lang, addNewTab]
+    [workspaceTabs, lang, addNewTab]
   );
 
   const openWebUrl = useCallback(
     (rawUrl: string, options?: { newTab?: boolean; isPrivate?: boolean }) => {
-      const safe = normalizeExternalUrl(rawUrl);
-      if (!safe) return;
+      const normalized = normalizeExternalUrl(rawUrl);
+      if (!normalized) return;
+      const safe = normalizeUrlForRegion(normalized, networkRegionRef.current);
       const bridge = getDesktopBridge();
       if (!bridge) {
         // Fallback inside normal web browser preview
@@ -893,7 +1450,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (options?.newTab) {
         const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const isPrivate = Boolean(options.isPrivate);
-        const tab = makeTab(id, 'web', safe, undefined, isPrivate);
+        const tab = makeTab(id, 'web', safe, undefined, isPrivate, activeWorkspaceId);
         tab.webUrl = safe;
         tab.profileId = activeProfileId;
         tab.lastActiveAt = Date.now();
@@ -952,7 +1509,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       bridge.openUrl(targetTabId, safe, isPrivate, activeProfileId);
     },
-    [activeTab.id, activeTab.isPrivate, activeProfileId, navigate]
+    [activeTab.id, activeTab.isPrivate, activeProfileId, activeWorkspaceId, navigate]
   );
 
   const goBack = useCallback(() => {
@@ -1160,7 +1717,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const engine = privacy.searchEngine || 'google';
         const enc = encodeURIComponent(value);
         if (engine === 'google') {
-          return openWebUrl(`https://www.google.com/search?q=${enc}`);
+          return openWebUrl(buildGoogleSearchUrl(value, networkRegionRef.current));
         }
         if (engine === 'brave') {
           return openWebUrl(`https://search.brave.com/search?q=${enc}`);
@@ -1201,9 +1758,18 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     showToast(t('prefsRestoredToast'));
   }, [showToast, t]);
 
-  const toggleSync = useCallback((field: keyof SyncSettings) => {
-    setSync((prev) => ({ ...prev, [field]: !prev[field] }));
-  }, []);
+  const toggleSync = useCallback(
+    (field: keyof SyncSettings) => {
+      setSync((prev) => {
+        const next = { ...prev, [field]: !prev[field] };
+        if (authUser?.emailVerified) {
+          saveSyncPrefsToCloud(authUser.uid, next).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [authUser]
+  );
 
   const toggleBang = useCallback((id: string) => {
     setBangs((prev) => prev.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)));
@@ -1232,15 +1798,53 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const addBookmark = useCallback(
     (bm: Omit<BookmarkItem, 'id'>) => {
-      setBookmarks((prev) => [{ id: `bm-${Date.now()}`, ...bm }, ...prev]);
+      const item: BookmarkItem = { id: `bm_${Date.now()}`, ...bm };
+      setBookmarks((prev) => [item, ...prev]);
+      if (authUser?.emailVerified && sync.bookmarks) {
+        upsertBookmarkToCloud(authUser.uid, item).catch(() => {});
+      }
       showToast(`${t('bookmarkedToast')} "${bm.title}"`);
     },
-    [showToast, t]
+    [authUser, showToast, sync.bookmarks, t]
   );
 
-  const deleteBookmark = useCallback((id: string) => {
-    setBookmarks((prev) => prev.filter((b) => b.id !== id));
-  }, []);
+  const deleteBookmark = useCallback(
+    (id: string) => {
+      setBookmarks((prev) => prev.filter((b) => b.id !== id));
+      if (authUser?.emailVerified && sync.bookmarks) {
+        deleteBookmarkFromCloud(authUser.uid, id).catch(() => {});
+      }
+    },
+    [authUser, sync.bookmarks]
+  );
+
+  const importBookmarksBatch = useCallback(
+    (items: Array<Omit<BookmarkItem, 'id'>>): number => {
+      if (!items.length) return 0;
+      const addedList: BookmarkItem[] = [];
+      setBookmarks((prev) => {
+        const seen = new Set(prev.map((b) => b.url.trim().replace(/\/+$/, '').toLowerCase()));
+        for (let i = 0; i < items.length; i += 1) {
+          const norm = items[i].url.trim().replace(/\/+$/, '').toLowerCase();
+          if (!norm || seen.has(norm)) continue;
+          seen.add(norm);
+          addedList.push({
+            id: `bm_imp_${Date.now().toString(36)}_${i}`,
+            title: items[i].title,
+            url: items[i].url,
+            folder: items[i].folder || 'Importados',
+            icon: items[i].icon || 'star',
+          });
+        }
+        return addedList.length > 0 ? [...addedList, ...prev] : prev;
+      });
+      if (addedList.length > 0 && authUser?.emailVerified && sync.bookmarks) {
+        pushBookmarksBatchToCloud(authUser.uid, addedList).catch(() => {});
+      }
+      return addedList.length;
+    },
+    [authUser, sync.bookmarks]
+  );
 
   const normalizeBmUrl = useCallback((raw: string) => raw.trim().replace(/\/+$/, '').toLowerCase(), []);
 
@@ -1258,38 +1862,56 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const existing = bookmarks.find((b) => normalizeBmUrl(b.url) === targetNorm);
     if (existing) {
       setBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+      if (authUser?.emailVerified && sync.bookmarks) {
+        deleteBookmarkFromCloud(authUser.uid, existing.id).catch(() => {});
+      }
       showToast(lang === 'es' ? `Eliminado de Favoritos: "${existing.title}"` : `Removed from Favorites: "${existing.title}"`);
       return;
     }
     const cleanTitle = (activeTab.title || rawUrl).trim();
     const newItem: BookmarkItem = {
-      id: `bm-${Date.now()}`,
+      id: `bm_${Date.now()}`,
       title: cleanTitle,
       url: rawUrl,
       folder: lang === 'es' ? 'Favoritos' : 'Favorites',
       icon: 'star',
     };
     setBookmarks((prev) => [newItem, ...prev]);
+    if (authUser?.emailVerified && sync.bookmarks) {
+      upsertBookmarkToCloud(authUser.uid, newItem).catch(() => {});
+    }
     showToast(lang === 'es' ? `★ Guardado en Favoritos: "${cleanTitle}"` : `★ Added to Favorites: "${cleanTitle}"`);
-  }, [activeTab.title, activeTab.url, bookmarks, lang, normalizeBmUrl, openSettingsTab, showToast]);
+  }, [activeTab.title, activeTab.url, authUser, bookmarks, lang, normalizeBmUrl, openSettingsTab, showToast, sync.bookmarks]);
 
   const saveToReadingList = useCallback(
     (item: Omit<ReadingListItem, 'id'>) => {
+      const created: ReadingListItem = { id: `rl_${Date.now()}`, ...item };
+      let added = false;
       setReadingList((prev) => {
         if (prev.some((r) => r.articleId === item.articleId)) {
           showToast(t('alreadyInReadingToast'));
           return prev;
         }
+        added = true;
         showToast(t('savedToReadingToast'));
-        return [{ id: `rl-${Date.now()}`, ...item }, ...prev];
+        return [created, ...prev];
       });
+      if (added && authUser?.emailVerified && sync.bookmarks) {
+        upsertReadingItemToCloud(authUser.uid, created).catch(() => {});
+      }
     },
-    [showToast, t]
+    [authUser, showToast, sync.bookmarks, t]
   );
 
-  const removeReadingItem = useCallback((id: string) => {
-    setReadingList((prev) => prev.filter((r) => r.id !== id));
-  }, []);
+  const removeReadingItem = useCallback(
+    (id: string) => {
+      setReadingList((prev) => prev.filter((r) => r.id !== id));
+      if (authUser?.emailVerified && sync.bookmarks) {
+        deleteReadingItemFromCloud(authUser.uid, id).catch(() => {});
+      }
+    },
+    [authUser, sync.bookmarks]
+  );
 
   const toggleDownloadPause = useCallback((id: string) => {
     const bridge = getDesktopBridge();
@@ -1462,9 +2084,40 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     showToast(t('openDownloadsFolder'));
   }, [showToast, t]);
 
-  const removeHistoryItem = useCallback((id: string) => {
-    setHistoryItems((prev) => prev.filter((h) => h.id !== id));
-  }, []);
+  const importHistoryBatch = useCallback(
+    (items: HistoryItem[]): number => {
+      if (!items.length) return 0;
+      const added: HistoryItem[] = [];
+      setHistoryItems((prev) => {
+        const seen = new Set(prev.map((h) => h.url.trim().toLowerCase()));
+        for (let i = 0; i < items.length; i += 1) {
+          const norm = items[i].url.trim().toLowerCase();
+          if (!norm || seen.has(norm)) continue;
+          seen.add(norm);
+          added.push({
+            ...items[i],
+            id: items[i].id || `hist_imp_${Date.now().toString(36)}_${i}`,
+          });
+        }
+        return added.length > 0 ? [...added, ...prev].slice(0, 150) : prev;
+      });
+      if (added.length > 0 && authUser?.emailVerified && sync.history) {
+        pushHistoryBatchToCloud(authUser.uid, added).catch(() => {});
+      }
+      return added.length;
+    },
+    [authUser, sync.history]
+  );
+
+  const removeHistoryItem = useCallback(
+    (id: string) => {
+      setHistoryItems((prev) => prev.filter((h) => h.id !== id));
+      if (authUser?.emailVerified && sync.history) {
+        deleteHistoryFromCloud(authUser.uid, id).catch(() => {});
+      }
+    },
+    [authUser, sync.history]
+  );
 
   const clearHistory = useCallback(() => {
     setHistoryItems([]);
@@ -1476,6 +2129,328 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setDownloads([]);
     showToast(t('allDataClearedToast'));
   }, [showToast, t]);
+
+  const importVaultPasswords = useCallback(
+    async (entries: PasswordEntry[], sourceLabel?: string): Promise<number> => {
+      if (!entries.length) return 0;
+      const newlyAdded: PasswordEntry[] = [];
+      setVaultPasswords((prev) => {
+        const byKey = new Map<string, PasswordEntry>();
+        prev.forEach((p) => {
+          byKey.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p);
+        });
+        entries.forEach((entry, idx) => {
+          const key = `${entry.domain.trim().toLowerCase()}|${entry.username.trim().toLowerCase()}`;
+          if (!entry.secret) return;
+          const cleanEntry: PasswordEntry = {
+            id: entry.id || `pw_${Date.now().toString(36)}_${idx}`,
+            domain: entry.domain.trim(),
+            username: entry.username.trim() || '(sin usuario)',
+            secret: entry.secret,
+            sourceBrowser: entry.sourceBrowser || sourceLabel,
+            updatedAt: Date.now(),
+          };
+          if (!byKey.has(key)) {
+            newlyAdded.push(cleanEntry);
+            byKey.set(key, cleanEntry);
+          } else {
+            const existing = byKey.get(key)!;
+            if (existing.secret !== cleanEntry.secret) {
+              const updated = { ...existing, secret: cleanEntry.secret, sourceBrowser: cleanEntry.sourceBrowser, updatedAt: Date.now() };
+              newlyAdded.push(updated);
+              byKey.set(key, updated);
+            }
+          }
+        });
+        return Array.from(byKey.values());
+      });
+      if (newlyAdded.length > 0 && authUser?.emailVerified && sync.passwords && vaultKeyRef.current) {
+        pushVaultBatchToCloud(authUser.uid, vaultKeyRef.current, newlyAdded).catch(() => {});
+      }
+      return newlyAdded.length;
+    },
+    [authUser, sync.passwords]
+  );
+
+  const addVaultPassword = useCallback(
+    async (entry: Omit<PasswordEntry, 'id'>) => {
+      const clean: PasswordEntry = {
+        id: `pw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        domain: entry.domain.trim(),
+        username: entry.username.trim() || '(sin usuario)',
+        secret: entry.secret,
+        sourceBrowser: entry.sourceBrowser || 'RustNet',
+        updatedAt: Date.now(),
+      };
+      setVaultPasswords((prev) => [clean, ...prev]);
+      if (authUser?.emailVerified && sync.passwords && vaultKeyRef.current) {
+        await pushVaultBatchToCloud(authUser.uid, vaultKeyRef.current, [clean]).catch(() => {});
+      }
+      showToast(`Contraseña guardada para ${clean.domain}`);
+    },
+    [authUser, showToast, sync.passwords]
+  );
+
+  const deleteVaultPassword = useCallback(
+    async (id: string) => {
+      setVaultPasswords((prev) => prev.filter((p) => p.id !== id));
+      if (authUser?.emailVerified && sync.passwords) {
+        await deleteVaultEntryFromCloud(authUser.uid, id).catch(() => {});
+      }
+    },
+    [authUser, sync.passwords]
+  );
+
+  // Firebase Auth & real-time Firestore cross-device sync (Windows PC <-> Android)
+  useEffect(() => {
+    let unsubCollections: (() => void) | null = null;
+    const unsubAuth = subscribeAuthState(async (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (unsubCollections) {
+        unsubCollections();
+        unsubCollections = null;
+      }
+      if (!user) {
+        setCloudProfile(null);
+        setCloudDevices([]);
+        setVaultKey(null);
+        rawVaultCloudRef.current = [];
+        setCloudSyncStatus('offline');
+        return;
+      }
+      if (!user.emailVerified) {
+        setCloudProfile(null);
+        setCloudDevices([]);
+        setVaultKey(null);
+        setCloudSyncStatus('unverified');
+        return;
+      }
+
+      setCloudSyncStatus('syncing');
+      try {
+        const docProfile = await ensureUserAccountDoc(user, sync);
+        setCloudProfile(docProfile);
+        if (docProfile?.syncPrefs) {
+          setSync(docProfile.syncPrefs);
+        }
+        await registerDeviceInCloud(user.uid, tabs.length, workspaces.length);
+        setCloudSyncStatus(vaultKeyRef.current ? 'synced' : 'locked');
+
+        unsubCollections = subscribeUserCloudCollections(user.uid, {
+          onBookmarks: (cloudBms) => {
+            if (cloudBms.length === 0) return;
+            setBookmarks((prev) => {
+              const map = new Map<string, BookmarkItem>();
+              prev.forEach((b) => map.set(b.url.trim().replace(/\/+$/, '').toLowerCase(), b));
+              cloudBms.forEach((b) => map.set(b.url.trim().replace(/\/+$/, '').toLowerCase(), b));
+              return Array.from(map.values());
+            });
+          },
+          onReadingList: (cloudRl) => {
+            if (cloudRl.length === 0) return;
+            setReadingList((prev) => {
+              const map = new Map<string, ReadingListItem>();
+              prev.forEach((r) => map.set(r.articleId, r));
+              cloudRl.forEach((r) => map.set(r.articleId, r));
+              return Array.from(map.values());
+            });
+          },
+          onHistory: (cloudHist) => {
+            if (cloudHist.length === 0) return;
+            setHistoryItems((prev) => {
+              const map = new Map<string, HistoryItem>();
+              cloudHist.forEach((h) => map.set(h.url.trim().toLowerCase(), h));
+              prev.forEach((h) => {
+                const k = h.url.trim().toLowerCase();
+                if (!map.has(k)) map.set(k, h);
+              });
+              return Array.from(map.values()).slice(0, 150);
+            });
+          },
+          onVaultRaw: async (rawDocs) => {
+            rawVaultCloudRef.current = rawDocs;
+            if (!vaultKeyRef.current) return;
+            const decrypted = await decryptCloudVaultDocs(vaultKeyRef.current, rawDocs);
+            if (decrypted.length > 0) {
+              setVaultPasswords((prev) => {
+                const map = new Map<string, PasswordEntry>();
+                prev.forEach((p) => map.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p));
+                decrypted.forEach((p) => map.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p));
+                return Array.from(map.values());
+              });
+            }
+            setCloudSyncStatus('synced');
+          },
+          onDevices: (devs) => {
+            setCloudDevices(devs);
+          },
+          onError: () => {
+            setCloudSyncStatus('error');
+          },
+        });
+      } catch {
+        setCloudSyncStatus('error');
+      }
+    });
+
+    return () => {
+      if (unsubCollections) unsubCollections();
+      unsubAuth();
+    };
+  }, []);
+
+  const signUpCloudAccount = useCallback(async (email: string, password: string, displayName: string) => {
+    try {
+      await signUpWithEmail(email, password, displayName);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo crear la cuenta';
+      return { ok: false, error: msg };
+    }
+  }, []);
+
+  const signInCloudAccount = useCallback(async (email: string, password: string) => {
+    try {
+      await signInWithEmail(email, password);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Credenciales incorrectas';
+      return { ok: false, error: msg };
+    }
+  }, []);
+
+  const signInWithGoogleAccount = useCallback(async () => {
+    try {
+      await signInWithGooglePopup();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google';
+      return { ok: false, error: msg };
+    }
+  }, []);
+
+  const resendCloudVerification = useCallback(async () => {
+    await resendVerification();
+    showToast('Correo de verificación reenviado');
+  }, [showToast]);
+
+  const refreshCloudVerification = useCallback(async () => {
+    const u = await refreshVerifiedUser();
+    if (u?.emailVerified) {
+      setAuthUser({ ...u } as User);
+      const profile = await ensureUserAccountDoc(u, sync);
+      setCloudProfile(profile);
+      await registerDeviceInCloud(u.uid, tabs.length, workspaces.length);
+      setCloudSyncStatus(vaultKeyRef.current ? 'synced' : 'locked');
+      showToast('Correo verificado. ¡Cuenta activa!');
+      return true;
+    }
+    showToast('Todavía falta confirmar el enlace en tu correo');
+    return false;
+  }, [showToast, sync, tabs.length, workspaces.length]);
+
+  const signOutCloudAccount = useCallback(async () => {
+    await signOutCloud();
+    setVaultKey(null);
+    setCloudProfile(null);
+    setCloudDevices([]);
+    setCloudSyncStatus('offline');
+    showToast('Sesión cerrada en este dispositivo');
+  }, [showToast]);
+
+  const setupOrUnlockVault = useCallback(
+    async (passphrase: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!authUser || !authUser.emailVerified) {
+        return { ok: false, error: 'Iniciá sesión y verificá tu correo primero.' };
+      }
+      const clean = passphrase.trim();
+      if (clean.length < 6) {
+        return { ok: false, error: 'La clave maestra debe tener al menos 6 caracteres.' };
+      }
+      try {
+        let profile = cloudProfile;
+        if (!profile) {
+          profile = await ensureUserAccountDoc(authUser, sync);
+          setCloudProfile(profile);
+        }
+        if (profile?.vaultSalt && profile?.vaultVerifier) {
+          const derived = await deriveVaultKey(clean, profile.vaultSalt);
+          const valid = await verifyVaultKey(derived, profile.vaultVerifier);
+          if (!valid) {
+            return { ok: false, error: 'Clave maestra de bóveda incorrecta.' };
+          }
+          setVaultKey(derived);
+          vaultKeyRef.current = derived;
+          const decrypted = await decryptCloudVaultDocs(derived, rawVaultCloudRef.current);
+          if (decrypted.length > 0) {
+            setVaultPasswords((prev) => {
+              const map = new Map<string, PasswordEntry>();
+              prev.forEach((p) => map.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p));
+              decrypted.forEach((p) => map.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p));
+              return Array.from(map.values());
+            });
+          }
+          if (sync.passwords && vaultPasswords.length > 0) {
+            await pushVaultBatchToCloud(authUser.uid, derived, vaultPasswords);
+          }
+          setCloudSyncStatus('synced');
+          showToast('Bóveda cifrada desbloqueada y sincronizada');
+          return { ok: true };
+        }
+        // First time setting up vault key for this account
+        const salt = generateSaltB64();
+        const derived = await deriveVaultKey(clean, salt);
+        const verifier = await createVaultVerifier(derived);
+        await saveVaultConfigToCloud(authUser.uid, salt, verifier);
+        setCloudProfile((prev) => (prev ? { ...prev, vaultSalt: salt, vaultVerifier: verifier } : prev));
+        setVaultKey(derived);
+        vaultKeyRef.current = derived;
+        if (sync.passwords && vaultPasswords.length > 0) {
+          await pushVaultBatchToCloud(authUser.uid, derived, vaultPasswords);
+        }
+        setCloudSyncStatus('synced');
+        showToast('Bóveda E2EE configurada y sincronizada');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Error al desbloquear bóveda';
+        return { ok: false, error: msg };
+      }
+    },
+    [authUser, cloudProfile, showToast, sync, vaultPasswords]
+  );
+
+  const lockVault = useCallback(() => {
+    setVaultKey(null);
+    vaultKeyRef.current = null;
+    if (authUser?.emailVerified) setCloudSyncStatus('locked');
+  }, [authUser]);
+
+  const syncNowToCloud = useCallback(async () => {
+    if (!authUser || !authUser.emailVerified) {
+      showToast('Iniciá sesión para sincronizar entre PC y Android');
+      return;
+    }
+    setCloudSyncStatus('syncing');
+    try {
+      await ensureUserAccountDoc(authUser, sync);
+      await registerDeviceInCloud(authUser.uid, tabs.length, workspaces.length);
+      if (sync.bookmarks && bookmarks.length > 0) {
+        await pushBookmarksBatchToCloud(authUser.uid, bookmarks);
+      }
+      if (sync.history && historyItems.length > 0) {
+        await pushHistoryBatchToCloud(authUser.uid, historyItems);
+      }
+      if (sync.passwords && vaultKeyRef.current && vaultPasswords.length > 0) {
+        await pushVaultBatchToCloud(authUser.uid, vaultKeyRef.current, vaultPasswords);
+      }
+      setCloudSyncStatus(vaultKeyRef.current ? 'synced' : 'locked');
+      showToast('Sincronización completada con tu cuenta RustNet');
+    } catch {
+      setCloudSyncStatus('error');
+      showToast('Error al sincronizar con la nube');
+    }
+  }, [authUser, bookmarks, historyItems, showToast, sync, tabs.length, vaultPasswords, workspaces.length]);
 
   const toggleExtension = useCallback((id: string) => {
     setExtensions((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)));
@@ -1699,58 +2674,263 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.clearInterval(timer);
   }, [activeTabId, autoSuspendMinutes]);
 
+  const hydrateSnapshotTabsForWorkspace = useCallback(
+    (ws: WorkspaceItem): BrowserTab[] => {
+      const bridge = getDesktopBridge();
+      if (!ws.tabs || ws.tabs.length === 0) {
+        return [makeTab(`tab-${ws.id}-${Date.now().toString(36)}`, 'newtab', 'rust programming language', 'memory-safety', false, ws.id)];
+      }
+      return ws.tabs.map((snap, idx) => {
+        const tid = `tab-${ws.id}-${Date.now().toString(36)}-${idx}`;
+        const isHttp = /^https?:\/\//i.test(snap.url);
+        if (isHttp && bridge) {
+          const tab = makeTab(tid, 'web', snap.url, undefined, Boolean(snap.isPrivate), ws.id);
+          tab.title = snap.title || tab.title;
+          tab.webUrl = snap.url;
+          tab.profileId = activeProfileId;
+          tab.lastActiveAt = Date.now();
+          return tab;
+        }
+        const route = (snap.route || 'newtab') as RouteId;
+        const tab = makeTab(tid, route === 'web' ? 'newtab' : route, snap.url, undefined, Boolean(snap.isPrivate), ws.id);
+        tab.title = snap.title || tab.title;
+        return tab;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const switchWorkspace = useCallback(
+    (id: string) => {
+      const target = workspaces.find((w) => w.id === id);
+      if (!target) return;
+      if (id === activeWorkspaceId) return;
+
+      setShieldsOpen(false);
+      setSafetyOpen(false);
+      setDownloadsOpen(false);
+
+      // Save outgoing active tab id
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === activeWorkspaceId ? { ...w, lastActiveTabId: activeTabId } : w))
+      );
+
+      const targetTabs = tabs.filter((t) => (t.workspaceId || defaultWorkspaceId) === id);
+      if (targetTabs.length > 0) {
+        const nextActiveId =
+          (target.lastActiveTabId && targetTabs.some((t) => t.id === target.lastActiveTabId)
+            ? target.lastActiveTabId
+            : targetTabs[0].id);
+        setActiveWorkspaceId(id);
+        setActiveTabId(nextActiveId);
+        const chosen = targetTabs.find((t) => t.id === nextActiveId);
+        if (chosen && chosen.suspended && chosen.route === 'web' && chosen.webUrl) {
+          getDesktopBridge()?.openUrl(chosen.id, chosen.webUrl, chosen.isPrivate, chosen.profileId || activeProfileId);
+          setTabs((prev) => prev.map((t) => (t.id === chosen.id ? { ...t, suspended: false, webLoading: true } : t)));
+        }
+        return;
+      }
+
+      // No live tabs yet in target workspace -> hydrate snapshots or fresh newtab
+      const created = hydrateSnapshotTabsForWorkspace(target);
+      setTabs((prev) => [...prev, ...created]);
+      setActiveWorkspaceId(id);
+      const first = created[0];
+      setActiveTabId(first.id);
+      const bridge = getDesktopBridge();
+      if (bridge && first.route === 'web' && first.webUrl) {
+        bridge.openUrl(first.id, first.webUrl, first.isPrivate, activeProfileId);
+      }
+    },
+    [activeProfileId, activeTabId, activeWorkspaceId, defaultWorkspaceId, hydrateSnapshotTabsForWorkspace, tabs, workspaces]
+  );
+
+  const createWorkspace = useCallback(
+    (input: {
+      name: string;
+      purpose?: WorkspacePurpose;
+      description?: string;
+      icon?: string;
+      color?: string;
+      pinnedDefault?: boolean;
+      isStartup?: boolean;
+      switchTo?: boolean;
+    }): WorkspaceItem | null => {
+      const clean = input.name.trim();
+      if (!clean) return null;
+      const id = `ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const isStartup = Boolean(input.isStartup);
+      const pinnedDefault = isStartup ? true : input.pinnedDefault !== false;
+      const freshTab = makeTab(`tab-${id}-init`, 'newtab', 'rust programming language', 'memory-safety', false, id);
+      const createdWs: WorkspaceItem = {
+        id,
+        name: clean,
+        purpose: input.purpose || inferPurposeFromName(clean),
+        description: input.description?.trim() || undefined,
+        icon: input.icon || 'workspaces',
+        color: input.color || '#3B82F6',
+        pinnedDefault,
+        isStartup,
+        lastActiveTabId: freshTab.id,
+        tabs: [],
+        createdAt: new Date().toLocaleDateString(),
+      };
+      setWorkspaces((prev) => {
+        const base = isStartup ? prev.map((w) => ({ ...w, isStartup: false })) : prev;
+        const outgoing = base.map((w) => (w.id === activeWorkspaceId ? { ...w, lastActiveTabId: activeTabId } : w));
+        return [...outgoing, createdWs];
+      });
+      setTabs((prev) => [...prev, freshTab]);
+      if (input.switchTo !== false) {
+        setActiveWorkspaceId(id);
+        setActiveTabId(freshTab.id);
+        setOmniboxFocusNonce((n) => n + 1);
+      }
+      showToast(lang === 'es' ? `Ventana "${clean}" creada` : `Workspace "${clean}" created`);
+      return createdWs;
+    },
+    [activeTabId, activeWorkspaceId, lang, showToast]
+  );
+
+  const updateWorkspace = useCallback(
+    (
+      id: string,
+      patch: Partial<Pick<WorkspaceItem, 'name' | 'purpose' | 'description' | 'icon' | 'color' | 'pinnedDefault' | 'isStartup'>>
+    ) => {
+      setWorkspaces((prev) => {
+        let next = prev.map((w) => {
+          if (w.id !== id) {
+            return patch.isStartup === true ? { ...w, isStartup: false } : w;
+          }
+          const nextStartup = patch.isStartup !== undefined ? patch.isStartup : w.isStartup;
+          const nextPinned =
+            nextStartup === true
+              ? true
+              : patch.pinnedDefault !== undefined
+              ? patch.pinnedDefault
+              : w.pinnedDefault;
+          return {
+            ...w,
+            ...patch,
+            name: patch.name !== undefined ? (patch.name.trim() || w.name) : w.name,
+            isStartup: nextStartup,
+            pinnedDefault: nextPinned,
+          };
+        });
+        if (!next.some((w) => w.isStartup) && next.length > 0) {
+          next = next.map((w, idx) => (idx === 0 ? { ...w, isStartup: true, pinnedDefault: true } : w));
+        }
+        return next;
+      });
+      showToast(lang === 'es' ? 'Ventana actualizada' : 'Workspace updated');
+    },
+    [lang, showToast]
+  );
+
+  const moveTabToWorkspace = useCallback(
+    (tabId: string, targetWorkspaceId: string) => {
+      const targetWs = workspaces.find((w) => w.id === targetWorkspaceId);
+      if (!targetWs) return;
+      const movingTab = tabs.find((t) => t.id === tabId);
+      if (!movingTab) return;
+      const sourceWsId = movingTab.workspaceId || defaultWorkspaceId;
+      if (sourceWsId === targetWorkspaceId) return;
+
+      setTabs((prev) => {
+        const updated = prev.map((t) => (t.id === tabId ? { ...t, workspaceId: targetWorkspaceId } : t));
+        const remainingInSource = updated.filter((t) => (t.workspaceId || defaultWorkspaceId) === sourceWsId);
+        if (remainingInSource.length === 0) {
+          const fresh = makeTab(`tab-${sourceWsId}-${Date.now().toString(36)}`, 'newtab', 'rust programming language', 'memory-safety', false, sourceWsId);
+          if (activeTabId === tabId) setActiveTabId(fresh.id);
+          return [...updated, fresh];
+        }
+        if (activeTabId === tabId) {
+          setActiveTabId(remainingInSource[0].id);
+        }
+        return updated;
+      });
+      setWorkspaces((prev) =>
+        prev.map((w) => (w.id === targetWorkspaceId ? { ...w, lastActiveTabId: tabId } : w))
+      );
+      showToast(
+        lang === 'es'
+          ? `Pestaña movida a "${targetWs.name}"`
+          : `Tab moved to "${targetWs.name}"`
+      );
+    },
+    [activeTabId, defaultWorkspaceId, lang, showToast, tabs, workspaces]
+  );
+
   const saveWorkspace = useCallback((name: string, color = '#3B82F6') => {
     const clean = name.trim();
     if (!clean) return;
+    const snapTabs = workspaceTabs.map((tab) => ({
+      title: tab.title,
+      url: tab.webUrl || tab.url,
+      route: tab.route,
+      isPrivate: tab.isPrivate,
+    }));
+    const id = `ws-${Date.now().toString(36)}`;
     const snap: WorkspaceItem = {
-      id: `ws-${Date.now()}`,
+      id,
       name: clean,
+      purpose: inferPurposeFromName(clean),
       icon: 'workspaces',
       color,
-      tabs: tabs.map((tab) => ({
-        title: tab.title,
-        url: tab.webUrl || tab.url,
-        route: tab.route,
-        isPrivate: tab.isPrivate,
-      })),
+      pinnedDefault: true,
+      isStartup: false,
+      tabs: snapTabs,
       createdAt: new Date().toLocaleDateString(),
     };
-    setWorkspaces((prev) => [snap, ...prev]);
+    const copiedLiveTabs = hydrateSnapshotTabsForWorkspace(snap);
+    snap.lastActiveTabId = copiedLiveTabs[0]?.id;
+    setWorkspaces((prev) => [...prev, snap]);
+    setTabs((prev) => [...prev, ...copiedLiveTabs]);
     showToast(`Workspace "${clean}" guardado (${snap.tabs.length} pestañas)`);
-  }, [showToast, tabs]);
+  }, [hydrateSnapshotTabsForWorkspace, showToast, workspaceTabs]);
 
   const restoreWorkspace = useCallback((id: string) => {
+    switchWorkspace(id);
     const ws = workspaces.find((w) => w.id === id);
-    if (!ws || ws.tabs.length === 0) return;
-    const bridge = getDesktopBridge();
-    const created: BrowserTab[] = ws.tabs.map((snap, idx) => {
-      const tid = `tab-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
-      const isHttp = /^https?:\/\//i.test(snap.url);
-      if (isHttp && bridge) {
-        const tab = makeTab(tid, 'web', snap.url, undefined, Boolean(snap.isPrivate));
-        tab.title = snap.title || tab.title;
-        tab.webUrl = snap.url;
-        tab.profileId = activeProfileId;
-        tab.lastActiveAt = Date.now();
-        return tab;
-      }
-      const route = (snap.route || 'newtab') as RouteId;
-      const tab = makeTab(tid, route === 'web' ? 'newtab' : route, snap.url, undefined, Boolean(snap.isPrivate));
-      tab.title = snap.title || tab.title;
-      return tab;
-    });
-    setTabs((prev) => [...prev, ...created]);
-    const first = created[0];
-    setActiveTabId(first.id);
-    if (bridge && first.route === 'web' && first.webUrl) {
-      bridge.openUrl(first.id, first.webUrl, first.isPrivate, activeProfileId);
-    }
-    showToast(`Workspace "${ws.name}" restaurado`);
-  }, [activeProfileId, showToast, workspaces]);
+    if (ws) showToast(`Workspace "${ws.name}" abierto`);
+  }, [showToast, switchWorkspace, workspaces]);
 
   const deleteWorkspace = useCallback((id: string) => {
-    setWorkspaces((prev) => prev.filter((w) => w.id !== id));
-  }, []);
+    if (workspaces.length <= 1) {
+      showToast(lang === 'es' ? 'Debe quedar al menos una ventana de trabajo' : 'At least one workspace is required');
+      return;
+    }
+    const remainingWs = workspaces.filter((w) => w.id !== id);
+    const nextWs = remainingWs.find((w) => w.isStartup) || remainingWs[0];
+    const bridge = getDesktopBridge();
+    const closingTabs = tabs.filter((t) => (t.workspaceId || defaultWorkspaceId) === id);
+    closingTabs.forEach((t) => bridge?.closeTab(t.id));
+
+    setWorkspaces(() => {
+      if (!remainingWs.some((w) => w.isStartup)) {
+        return remainingWs.map((w, idx) => (idx === 0 ? { ...w, isStartup: true, pinnedDefault: true } : w));
+      }
+      return remainingWs;
+    });
+    setTabs((prev) => {
+      const kept = prev.filter((t) => (t.workspaceId || defaultWorkspaceId) !== id);
+      const hasTabInNext = kept.some((t) => (t.workspaceId || defaultWorkspaceId) === nextWs.id);
+      if (!hasTabInNext) {
+        const fresh = makeTab(`tab-${nextWs.id}-${Date.now().toString(36)}`, 'newtab', 'rust programming language', 'memory-safety', false, nextWs.id);
+        if (activeWorkspaceId === id) {
+          setActiveWorkspaceId(nextWs.id);
+          setActiveTabId(fresh.id);
+        }
+        return [...kept, fresh];
+      }
+      if (activeWorkspaceId === id) {
+        const targetTabs = kept.filter((t) => (t.workspaceId || defaultWorkspaceId) === nextWs.id);
+        setActiveWorkspaceId(nextWs.id);
+        setActiveTabId(nextWs.lastActiveTabId && targetTabs.some((t) => t.id === nextWs.lastActiveTabId) ? nextWs.lastActiveTabId : targetTabs[0].id);
+      }
+      return kept;
+    });
+  }, [activeWorkspaceId, defaultWorkspaceId, lang, showToast, tabs, workspaces]);
 
   const createProfile = useCallback((name: string, color = '#10B981') => {
     const clean = name.trim();
@@ -1920,6 +3100,11 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         t,
         isDark,
         toggleTheme,
+        darkPalette,
+        setDarkPalette,
+        setupCompleted,
+        completeSetup,
+        openSetup,
         tabs,
         activeTabId,
         activeTab,
@@ -1962,6 +3147,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         bookmarks,
         addBookmark,
         deleteBookmark,
+        importBookmarksBatch,
         isCurrentBookmarked,
         toggleCurrentBookmark,
         readingList,
@@ -1984,9 +3170,29 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         startTurboDownload,
         openDownloadsFolder,
         historyItems,
+        importHistoryBatch,
         removeHistoryItem,
         clearHistory,
         clearAllBrowsingData,
+        vaultPasswords,
+        addVaultPassword,
+        importVaultPasswords,
+        deleteVaultPassword,
+        authUser,
+        authReady,
+        cloudProfile,
+        cloudDevices,
+        cloudSyncStatus,
+        vaultUnlocked: Boolean(vaultKey),
+        signUpCloudAccount,
+        signInCloudAccount,
+        signInWithGoogleAccount,
+        resendCloudVerification,
+        refreshCloudVerification,
+        signOutCloudAccount,
+        setupOrUnlockVault,
+        lockVault,
+        syncNowToCloud,
         extensions,
         devMode,
         setDevMode,
@@ -2009,6 +3215,15 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         closeSiteAudit,
         omniboxFocusNonce,
         workspaces,
+        activeWorkspaceId,
+        activeWorkspace,
+        workspaceTabs,
+        workspaceManagerOpen,
+        setWorkspaceManagerOpen,
+        switchWorkspace,
+        createWorkspace,
+        updateWorkspace,
+        moveTabToWorkspace,
         saveWorkspace,
         restoreWorkspace,
         deleteWorkspace,
@@ -2034,6 +3249,10 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         captureScreenshot,
         exportPdf,
         clearCurrentSiteData,
+        networkRegion,
+        refreshNetworkRegion,
+        setNetworkRegionCountry,
+        clearGoogleLangCookies,
       }}
     >
       {children}

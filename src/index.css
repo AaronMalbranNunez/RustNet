@@ -218,3 +218,26 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Lightweight GPU-composited View Transition for Studio Palette & Theme switching */
+html.rustnet-theme-transitioning::view-transition-old(root),
+html.rustnet-theme-transitioning::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.rustnet-theme-transitioning::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.rustnet-theme-transitioning::view-transition-new(root) {
+  z-index: 9999;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.rustnet-theme-transitioning::view-transition-old(root),
+  html.rustnet-theme-transitioning::view-transition-new(root) {
+    animation: none !important;
+  }
+}
+

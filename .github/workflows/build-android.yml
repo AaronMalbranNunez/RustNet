@@ -30,7 +30,7 @@ jobs:
       - name: Install Capacitor (Android)
         run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
 
-      - name: Generate Android adblock, shield & audit assets from electron/*
+      - name: Generate Android adblock, shield & audit assets from shared-shields/*
         run: node scripts/prepare-android-assets.mjs
 
       - name: Build web UI (relative paths for Capacitor)

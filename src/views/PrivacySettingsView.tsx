@@ -4,12 +4,33 @@ import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
 import type { ProxyProtocol, SearchEngineId } from '../types/rustnet';
+import { DARK_PALETTES } from '../utils/darkPalettes';
 import { getDesktopBridge } from '../utils/desktopBridge';
+import { COUNTRY_REGION_LIST } from '../utils/networkRegion';
 
 export const PrivacySettingsView: React.FC = () => {
-  const { privacy, updatePrivacy, clearAllBrowsingData, resetAllPreferences, isDesktop, showToast, t } = useBrowser();
+  const {
+    privacy,
+    updatePrivacy,
+    clearAllBrowsingData,
+    resetAllPreferences,
+    isDesktop,
+    isDark,
+    toggleTheme,
+    darkPalette,
+    setDarkPalette,
+    lang,
+    showToast,
+    t,
+    networkRegion,
+    refreshNetworkRegion,
+    setNetworkRegionCountry,
+    clearGoogleLangCookies,
+  } = useBrowser();
   const [testingProxy, setTestingProxy] = useState(false);
   const [proxyTestMsg, setProxyTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [detectingRegion, setDetectingRegion] = useState(false);
+  const isEs = lang === 'es';
 
   const proxy = privacy.proxyVpn;
 
@@ -77,6 +98,88 @@ export const PrivacySettingsView: React.FC = () => {
         </div>
       }
     >
+      {/* Appearance & Studio Palette Picker */}
+      <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
+          <div>
+            <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-electric-blue" aria-hidden="true">
+                palette
+              </span>
+              {isEs ? 'Apariencia y Paleta del Navegador' : 'Appearance & Studio Palette'}
+            </h2>
+            <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              {isEs
+                ? 'Cambiá el modo claro/oscuro y aplicá cualquiera de las 4 paletas de estudio en todo el navegador.'
+                : 'Switch light/dark mode and apply any of the 4 studio palettes across the entire browser.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="h-9 px-3.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12.5px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue inline-flex items-center gap-2 cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              {isDark ? 'light_mode' : 'dark_mode'}
+            </span>
+            {isDark ? (isEs ? 'Modo Oscuro activo' : 'Dark Mode active') : (isEs ? 'Modo Claro activo' : 'Light Mode active')}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {DARK_PALETTES.map((pal) => {
+            const active = isDark && darkPalette === pal.id;
+            return (
+              <button
+                key={pal.id}
+                type="button"
+                onClick={(e) => {
+                  setDarkPalette(pal.id, e);
+                  showToast(`${isEs ? 'Tema aplicado:' : 'Theme applied:'} ${pal.name[lang]}`);
+                }}
+                aria-pressed={active}
+                className="text-left p-3.5 rounded-xl border transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer flex flex-col gap-2.5"
+                style={{
+                  backgroundColor: pal.tokens.windowBg,
+                  borderColor: active ? pal.tokens.accent : pal.tokens.borderStrong,
+                  boxShadow: active ? `0 0 0 1px ${pal.tokens.accent}` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {pal.swatches.map((hex, sIdx) => (
+                      <span
+                        key={hex}
+                        className={`w-3.5 h-3.5 rounded-full border border-white/15 transition-transform duration-200 ${
+                          active && sIdx === 2 ? 'scale-115' : ''
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  {active && (
+                    <span
+                      className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                      style={{ backgroundColor: pal.tokens.accent, color: pal.tokens.onAccent }}
+                    >
+                      {isEs ? 'Activo' : 'Active'}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[13px] font-semibold leading-tight" style={{ color: pal.tokens.textPrimary }}>
+                    {pal.name[lang]}
+                  </div>
+                  <div className="text-[11px] mt-0.5 truncate" style={{ color: pal.tokens.textMuted }}>
+                    {pal.styleLabel[lang]}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Global Shields Defaults */}
       <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
@@ -278,6 +381,111 @@ export const PrivacySettingsView: React.FC = () => {
           >
             {testingProxy ? t('vpnTesting') : t('vpnTestBtn')}
           </button>
+        </div>
+      </div>
+
+      {/* Network Region & Google/Gmail Language (IP) */}
+      <div className="p-6 rounded-2xl bg-light-surface-container-lowest/90 dark:bg-dark-surface-container/80 border border-light-outline-variant/50 dark:border-dark-outline-variant/70 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
+          <div>
+            <h2 className="text-[17px] font-semibold font-headline text-light-on-surface dark:text-dark-on-surface inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px] text-light-primary dark:text-electric-blue" aria-hidden="true">
+                public
+              </span>
+              {isEs ? 'Región de Red e Idioma Web (IP)' : 'Network Region & Web Locale (IP)'}
+            </h2>
+            <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              {isEs
+                ? 'Detecta tu país según tu IP/red para abrir Google y Gmail en tu idioma y evitar redirecciones como google.ru.'
+                : 'Detects your country from your IP/network so Google and Gmail load in your language and avoid foreign redirects.'}
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-mono text-light-on-surface dark:text-dark-on-surface self-start sm:self-auto shrink-0">
+            <span className="font-bold text-light-primary dark:text-electric-blue">{networkRegion.countryCode}</span>
+            <span>{networkRegion.countryName}</span>
+            {networkRegion.ip && (
+              <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                · {networkRegion.ip}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+          <div className="sm:col-span-6">
+            <label className="block text-[12px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1">
+              {isEs ? 'Modo de región' : 'Region mode'}
+            </label>
+            <select
+              value={networkRegion.mode || 'auto'}
+              onChange={async (e) => {
+                const mode = e.target.value;
+                setDetectingRegion(true);
+                try {
+                  const res = await setNetworkRegionCountry(mode);
+                  showToast(
+                    isEs
+                      ? `Región actualizada: ${res.countryName} (${res.hl})`
+                      : `Region updated: ${res.countryName} (${res.hl})`
+                  );
+                } finally {
+                  setDetectingRegion(false);
+                }
+              }}
+              aria-label={isEs ? 'Modo de región' : 'Region mode'}
+              className="w-full h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+            >
+              <option value="auto">
+                {isEs ? 'Automático según mi IP / Red' : 'Automatic (from IP / Network)'}
+              </option>
+              {COUNTRY_REGION_LIST.map((r) => (
+                <option key={r.countryCode} value={r.countryCode}>
+                  {r.countryName} ({r.countryCode} · {r.hl})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-6 flex flex-wrap gap-2 sm:justify-end">
+            <button
+              type="button"
+              disabled={detectingRegion}
+              onClick={async () => {
+                setDetectingRegion(true);
+                try {
+                  const res = await refreshNetworkRegion();
+                  showToast(
+                    isEs
+                      ? `IP detectada: ${res.countryName} (${res.ip || res.source})`
+                      : `Detected IP: ${res.countryName} (${res.ip || res.source})`
+                  );
+                } finally {
+                  setDetectingRegion(false);
+                }
+              }}
+              className="h-9 px-3.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                {detectingRegion ? 'hourglass_top' : 'my_location'}
+              </span>
+              {isEs ? 'Detectar IP ahora' : 'Detect IP now'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => clearGoogleLangCookies()}
+              className="h-9 px-3.5 rounded-lg bg-light-primary/10 dark:bg-electric-blue/15 border border-light-primary/30 dark:border-electric-blue/35 text-[12px] font-semibold text-light-primary dark:text-electric-blue hover:bg-light-primary/18 dark:hover:bg-electric-blue/25 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                translate
+              </span>
+              {isEs ? 'Limpiar idioma en Google/Gmail' : 'Reset Google/Gmail locale'}
+            </button>
+          </div>
+        </div>
+
+        <div className="text-[11.5px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          {isEs ? 'Dominio Google:' : 'Google domain:'} <strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.googleDomain}</strong> · hl=<strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.hl}</strong> · gl=<strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.gl}</strong> · {isEs ? 'Origen:' : 'Source:'} {networkRegion.source}
         </div>
       </div>
 

@@ -105,6 +105,11 @@ public class MainActivity extends BridgeActivity {
     private String overflowCheckJs = "";
     private String contentShieldJs = "";
     private boolean pollScheduled = false;
+    private String regionCountryCode = "AR";
+    private String regionHl = "es-419";
+    private String regionGl = "AR";
+    private String regionGoogleDomain = "www.google.com.ar";
+    private String regionAcceptLanguage = "es-AR,es-419;q=0.9,es;q=0.8,en;q=0.7";
 
     private static class TabEntry {
         final String id;
@@ -419,6 +424,7 @@ public class MainActivity extends BridgeActivity {
                 + "  reload: (tabId) => window.RustNetAndroid.reload(tabId),"
                 + "  setShields: (tabId, enabled) => window.RustNetAndroid.setShields(tabId, Boolean(enabled)),"
                 + "  setSiteSafety: (enabled) => window.RustNetAndroid.setSiteSafety(Boolean(enabled)),"
+                + "  setRegionConfig: (cfg) => { if (cfg && window.RustNetAndroid.setRegionConfig) window.RustNetAndroid.setRegionConfig(String(cfg.countryCode||'AR'), String(cfg.hl||'es-419'), String(cfg.gl||'AR'), String(cfg.googleDomain||'www.google.com'), String(cfg.acceptLanguage||'es-419,es;q=0.9,en;q=0.8')); },"
                 + "  setProxy: () => Promise.resolve({ ok: false, active: false, error: 'Proxy local solo disponible en escritorio' }),"
                 + "  testProxy: () => Promise.resolve({ ok: false, error: 'Solo disponible en escritorio' }),"
                 + "  minimizeWindow: () => {},"
@@ -597,7 +603,7 @@ public class MainActivity extends BridgeActivity {
         s.setDatabaseEnabled(!isPrivate);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportMultipleWindows(true);
-        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
@@ -608,7 +614,7 @@ public class MainActivity extends BridgeActivity {
             s.setSaveFormData(false);
         }
 
-        String cleanUa = s.getUserAgentString().replace("; wv", "");
+        String cleanUa = s.getUserAgentString().replace("; wv", "").replace("Version/4.0 ", "");
         s.setUserAgentString(cleanUa);
 
         CookieManager.getInstance().setAcceptCookie(true);
@@ -692,6 +698,13 @@ public class MainActivity extends BridgeActivity {
                 String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
                 if (!scheme.equals("http") && !scheme.equals("https")) return true;
                 String nextUrl = uri.toString();
+                String rewritten = normalizeGoogleUrlForRegion(nextUrl, false);
+                if (rewritten != null && !rewritten.equals(nextUrl)) {
+                    Map<String, String> hdrs = new HashMap<>();
+                    hdrs.put("Accept-Language", regionAcceptLanguage);
+                    view.loadUrl(rewritten, hdrs);
+                    return true;
+                }
                 if (entry.shieldsEnabled && matchesAdDomain(uri.getHost() != null ? uri.getHost() : "") && !isSameSite(nextUrl, entry.url)) {
                     entry.blocked += 1;
                     try {
@@ -739,6 +752,57 @@ public class MainActivity extends BridgeActivity {
                         }
                         return false;
                     }
+                } else if (!isUserGesture) {
+                    return false;
+                }
+
+                if (resultMsg != null && resultMsg.obj instanceof WebView.WebViewTransport) {
+                    WebView popupWeb = new WebView(MainActivity.this);
+                    WebSettings ps = popupWeb.getSettings();
+                    ps.setJavaScriptEnabled(true);
+                    ps.setDomStorageEnabled(true);
+                    ps.setUserAgentString(s.getUserAgentString());
+                    CookieManager.getInstance().setAcceptCookie(true);
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(popupWeb, !entry.isPrivate);
+
+                    final android.app.Dialog popupDialog = new android.app.Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_NoActionBar);
+                    popupDialog.setContentView(popupWeb);
+                    popupWeb.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                            String u = req.getUrl() != null ? req.getUrl().toString() : "";
+                            if (entry.shieldsEnabled && shouldBlockUrl(u, entry.url)) {
+                                popupDialog.dismiss();
+                                return true;
+                            }
+                            return false;
+                        }
+                    });
+                    popupWeb.setWebChromeClient(new WebChromeClient() {
+                        @Override
+                        public void onCloseWindow(WebView window) {
+                            try {
+                                popupDialog.dismiss();
+                                window.destroy();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
+                    popupDialog.setOnDismissListener(d -> {
+                        try {
+                            popupWeb.destroy();
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    popupDialog.show();
+                    WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                    transport.setWebView(popupWeb);
+                    resultMsg.sendToTarget();
+                    entry.lastPopupAt = now;
+                    return true;
+                }
+
+                if (popupUrl != null && (popupUrl.startsWith("http://") || popupUrl.startsWith("https://"))) {
                     entry.lastPopupAt = now;
                     try {
                         JSONObject p = new JSONObject();
@@ -823,11 +887,62 @@ public class MainActivity extends BridgeActivity {
                     ? "if(!st){st=document.createElement('style');st.id=id;(document.head||document.documentElement).appendChild(st);}st.textContent=window.__rustnetAdCssText;"
                     : "if(st)st.remove();")
                 + "})();";
+        String regionSpoofJs = "(() => { try {"
+                + "const lang=" + JSONObject.quote(regionHl) + ";"
+                + "const langs=Object.freeze([" + JSONObject.quote(regionHl) + ",'es','en']);"
+                + "Object.defineProperty(Navigator.prototype,'language',{get:()=>lang,configurable:true});"
+                + "Object.defineProperty(Navigator.prototype,'languages',{get:()=>langs,configurable:true});"
+                + "} catch(e){} })();";
         mainHandler.post(() -> {
+            entry.webView.evaluateJavascript(regionSpoofJs, null);
             entry.webView.evaluateJavascript(cssInject, null);
             if (!auditBootstrapJs.isEmpty()) entry.webView.evaluateJavascript(auditBootstrapJs, null);
             if (!contentShieldJs.isEmpty()) entry.webView.evaluateJavascript(contentShieldJs, null);
         });
+    }
+
+    private String normalizeGoogleUrlForRegion(String rawUrl, boolean forceMailHl) {
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String host = uri.getHost();
+            if (host == null) return null;
+            String lower = host.toLowerCase();
+            boolean isForeignRu = !"RU".equalsIgnoreCase(regionCountryCode);
+            boolean changed = false;
+            String nextHost = host;
+            if (isForeignRu && (lower.equals("google.ru") || lower.equals("www.google.ru"))) {
+                nextHost = regionGoogleDomain != null && !regionGoogleDomain.isEmpty() ? regionGoogleDomain : "www.google.com";
+                changed = true;
+            } else if (isForeignRu && lower.equals("mail.google.ru")) {
+                nextHost = "mail.google.com";
+                changed = true;
+            } else if (isForeignRu && lower.equals("accounts.google.ru")) {
+                nextHost = "accounts.google.com";
+                changed = true;
+            }
+            String updatedLower = nextHost.toLowerCase();
+            boolean isGoogle = updatedLower.equals("mail.google.com") || updatedLower.equals("gmail.com")
+                    || updatedLower.equals("www.gmail.com") || updatedLower.startsWith("accounts.google.")
+                    || updatedLower.startsWith("www.google.") || updatedLower.equals("google.com");
+            if (!isGoogle && !changed) return null;
+            Uri.Builder b = uri.buildUpon().authority(nextHost);
+            String curHl = uri.getQueryParameter("hl");
+            boolean needReplaceHl = (isForeignRu && curHl != null && (curHl.equalsIgnoreCase("ru") || curHl.toLowerCase().startsWith("ru-")))
+                    || (forceMailHl && (curHl == null || curHl.isEmpty())
+                        && (updatedLower.equals("mail.google.com") || updatedLower.equals("gmail.com") || updatedLower.equals("www.gmail.com")));
+            if (needReplaceHl) {
+                b.clearQuery();
+                for (String k : uri.getQueryParameterNames()) {
+                    if ("hl".equals(k)) continue;
+                    b.appendQueryParameter(k, uri.getQueryParameter(k));
+                }
+                b.appendQueryParameter("hl", regionHl);
+                changed = true;
+            }
+            return changed ? b.build().toString() : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private boolean isYouTubeHost(String rawUrl) {
@@ -892,7 +1007,27 @@ public class MainActivity extends BridgeActivity {
             if (DRM_SAFE_HOST_RE.matcher(lowerHost).find() && !lowerHost.contains("amazon-adsystem") && !lowerHost.contains("aaxads")) {
                 return false;
             }
-            if (lowerHost.endsWith("gstatic.com") || lowerHost.endsWith("recaptcha.net") || lowerHost.endsWith("hcaptcha.com")) {
+            if (lowerHost.endsWith("gstatic.com")
+                    || lowerHost.endsWith("googleusercontent.com")
+                    || lowerHost.endsWith("recaptcha.net")
+                    || lowerHost.endsWith("hcaptcha.com")
+                    || lowerHost.endsWith("firebaseapp.com")
+                    || lowerHost.equals("mail.google.com")
+                    || lowerHost.equals("accounts.youtube.com")
+                    || lowerHost.equals("myaccount.google.com")
+                    || lowerHost.equals("play.google.com")
+                    || lowerHost.equals("ogs.google.com")
+                    || lowerHost.equals("apis.google.com")
+                    || lowerHost.startsWith("accounts.google.")
+                    || lowerHost.startsWith("www.google.")
+                    || lowerHost.equals("waa-pa.googleapis.com")
+                    || lowerHost.equals("signaler-pa.googleapis.com")
+                    || lowerHost.equals("peoplestack-pa.googleapis.com")
+                    || lowerHost.equals("notifications-pa.googleapis.com")
+                    || lowerHost.equals("gmail.googleapis.com")
+                    || lowerHost.equals("identitytoolkit.googleapis.com")
+                    || lowerHost.equals("securetoken.googleapis.com")
+                    || lowerHost.equals("firestore.googleapis.com")) {
                 return false;
             }
             if (matchesAdDomain(lowerHost)) return true;
@@ -1036,10 +1171,23 @@ public class MainActivity extends BridgeActivity {
                 activeTabId = tabId;
                 viewVisible = true;
                 TabEntry entry = getOrCreateTab(tabId, isPrivate);
-                entry.url = url;
-                entry.webView.loadUrl(url);
+                String rewritten = normalizeGoogleUrlForRegion(url, true);
+                String finalUrl = rewritten != null ? rewritten : url;
+                entry.url = finalUrl;
+                Map<String, String> hdrs = new HashMap<>();
+                hdrs.put("Accept-Language", regionAcceptLanguage);
+                entry.webView.loadUrl(finalUrl, hdrs);
                 layoutActiveView();
             });
+        }
+
+        @JavascriptInterface
+        public void setRegionConfig(String countryCode, String hl, String gl, String googleDomain, String acceptLanguage) {
+            if (countryCode != null && !countryCode.isEmpty()) regionCountryCode = countryCode;
+            if (hl != null && !hl.isEmpty()) regionHl = hl;
+            if (gl != null && !gl.isEmpty()) regionGl = gl;
+            if (googleDomain != null && !googleDomain.isEmpty()) regionGoogleDomain = googleDomain;
+            if (acceptLanguage != null && !acceptLanguage.isEmpty()) regionAcceptLanguage = acceptLanguage;
         }
 
         @JavascriptInterface

@@ -49,7 +49,7 @@ export const NewTabView: React.FC = () => {
             src="/pwa-192x192.png"
             alt="RustNet"
             referrerPolicy="no-referrer"
-            className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl shadow-[0_8px_28px_-6px_rgba(96,165,250,0.5)] shrink-0 object-cover"
+            className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl shadow-[0_10px_30px_-8px_var(--color-electric-blue)] shrink-0 object-cover"
           />
           <h1 className="text-[48px] sm:text-[56px] leading-none font-bold tracking-[-1.5px] font-display bg-gradient-to-r from-light-primary via-brand-purple to-brand-pink dark:from-electric-blue dark:via-brand-purple dark:to-brand-pink bg-clip-text text-transparent text-center pt-1">
             RustNet

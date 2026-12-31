@@ -1,0 +1,36 @@
+
+  ytd-ad-slot-renderer,
+  ytd-in-feed-ad-layout-renderer,
+  ytd-banner-promo-renderer,
+  ytd-statement-banner-renderer,
+  ytd-promoted-sparkles-web-renderer,
+  ytd-promoted-sparkles-text-search-renderer,
+  ytd-promoted-video-renderer,
+  ytd-display-ad-renderer,
+  ytd-companion-slot-renderer,
+  ytd-action-companion-ad-renderer,
+  ytd-merch-shelf-renderer,
+  ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+  ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+  ytd-rich-section-renderer:has(ytd-brand-video-shelf-renderer),
+  ytd-video-masthead-ad-v3-renderer,
+  ytd-primetime-promo-renderer,
+  ytd-mealbar-promo-renderer,
+  #masthead-ad,
+  #player-ads,
+  #rendering-content:has(ytd-ad-slot-renderer),
+  .ytp-ad-overlay-container,
+  .ytp-ad-image-overlay,
+  .ytp-ad-text-overlay,
+  .ytp-ad-player-overlay-instream-info,
+  .ytp-ad-action-interstitial,
+  .ytp-ad-module,
+  .ytd-player-legacy-desktop-watch-ads-renderer,
+  .ytd-merch-shelf-renderer,
+  tp-yt-paper-dialog:has(ytd-enforcement-message-view-model) {
+    display: none !important;
+  }
+  .html5-video-player.ad-showing .html5-main-video,
+  .html5-video-player.ad-interrupting .html5-main-video {
+    opacity: 0 !important;
+  }

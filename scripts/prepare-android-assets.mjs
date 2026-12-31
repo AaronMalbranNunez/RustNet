@@ -1,44 +1,43 @@
-// Generates single-source-of-truth Android browser assets straight from electron/*.cjs
-// so Android stays in sync with Windows Electron adblock, audit, and video detection engines.
+// Generates single-source-of-truth browser assets from shared-shields/*.cjs
+// into both android-native/generated (Android) and src-tauri/generated (Desktop).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
-const outDir = path.join(root, 'android-native', 'generated');
+const androidOutDir = path.join(root, 'android-native', 'generated');
+const tauriOutDir = path.join(root, 'src-tauri', 'generated');
 
-fs.mkdirSync(outDir, { recursive: true });
+fs.mkdirSync(androidOutDir, { recursive: true });
+fs.mkdirSync(tauriOutDir, { recursive: true });
 
-// 1. Extract built-in ad/tracker/popunder domain list + CSS from electron/adblock-engine.cjs
-const adblockSrc = fs.readFileSync(path.join(root, 'electron', 'adblock-engine.cjs'), 'utf8');
-const domainBlockMatch = adblockSrc.match(/const BUILTIN_AD_DOMAINS = new Set\(\[([\s\S]*?)\]\);/);
-const domains = domainBlockMatch
-  ? [...new Set([...domainBlockMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1].trim().toLowerCase()).filter(Boolean))]
-  : [];
-
+// 1. Built-in ad/tracker/popunder domain list + CSS
+const { BUILTIN_AD_DOMAINS, GLOBAL_AD_CSS, YOUTUBE_AD_CSS } = require(
+  path.join(root, 'shared-shields', 'adblock-data.cjs')
+);
+const domains = [...new Set(BUILTIN_AD_DOMAINS.map((d) => String(d).trim().toLowerCase()).filter(Boolean))];
 if (domains.length < 50) {
   throw new Error(`Expected >= 50 built-in ad domains, got ${domains.length}`);
 }
-fs.writeFileSync(path.join(outDir, 'adblock-domains.txt'), domains.join('\n') + '\n', 'utf8');
 
-const { GLOBAL_AD_CSS, YOUTUBE_AD_CSS } = require(path.join(root, 'electron', 'adblock-engine.cjs'));
-fs.writeFileSync(path.join(outDir, 'global-ad.css'), String(GLOBAL_AD_CSS || ''), 'utf8');
-fs.writeFileSync(path.join(outDir, 'youtube-ad.css'), String(YOUTUBE_AD_CSS || ''), 'utf8');
+const domainsText = domains.join('\n') + '\n';
+const globalCss = String(GLOBAL_AD_CSS || '');
+const youtubeCss = String(YOUTUBE_AD_CSS || '');
 
-// 2. Export audit scripts (including YouTube playerResponse extractor + media detector)
+// 2. Audit scripts (including YouTube playerResponse extractor + media detector)
 const {
   getCollectorBootstrapScript,
   getOverflowCheckScript,
   getAuditScript,
-} = require(path.join(root, 'electron', 'audit-engine.cjs'));
+} = require(path.join(root, 'shared-shields', 'audit-scripts.cjs'));
 
-fs.writeFileSync(path.join(outDir, 'audit-bootstrap.js'), getCollectorBootstrapScript(), 'utf8');
-fs.writeFileSync(path.join(outDir, 'overflow-check.js'), getOverflowCheckScript(), 'utf8');
-fs.writeFileSync(path.join(outDir, 'audit-engine.js'), getAuditScript(), 'utf8');
+const auditBootstrapJs = getCollectorBootstrapScript();
+const overflowCheckJs = getOverflowCheckScript();
+const auditEngineJs = getAuditScript();
 
-// 3. Export self-contained Android content shield (YouTube ad-stripper + __rustnetYtPlayerData + JKAnime anti-popunder)
-const androidContentShield = `(() => {
+// 3. Self-contained content shield (YouTube ad-stripper + __rustnetYtPlayerData + anti-popunder + WOT)
+const contentShieldJs = `(() => {
   if (window.__rustnetAndroidShieldLoaded) return;
   window.__rustnetAndroidShieldLoaded = true;
   if (typeof window.__rustnetShieldsEnabled !== 'boolean') window.__rustnetShieldsEnabled = true;
@@ -47,7 +46,6 @@ const androidContentShield = `(() => {
   const isYT = host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com');
   const isDrmSite = /(^|\\.)(primevideo\\.com|primevideo\\.tv|amazonvideo\\.com|amazon\\.[a-z.]+|disneyplus\\.com|netflix\\.com|max\\.com|hbomax\\.com|starplus\\.com|paramountplus\\.com|tv\\.apple\\.com|hulu\\.com|crunchyroll\\.com|open\\.spotify\\.com)$/i.test(host);
 
-  // Keep RustNet ad-block CSS alive even if a page tries to wipe <head>
   const ensureCss = () => {
     try {
       if (!window.__rustnetShieldsEnabled || !window.__rustnetAdCssText || isDrmSite) {
@@ -71,7 +69,6 @@ const androidContentShield = `(() => {
 
   if (isDrmSite) return;
 
-  // Anti-popunder window.open & ad-network iframe guard for streaming/anime/news sites
   if (!isYT) {
     const AD_POP_RE = /(popads|popcash|propellerads|adsterra|exoclick|exosrv|realsrv|magsrv|tsyndicate|trafficjunky|trafficstars|hilltopads|clickadu|clickaine|adcash|galaksion|evadav|monetag|propu\\.sh|ntfc\\.php|notix|highperformanceformat|highrevenuegate|profitable|zoneid=|popunder=|clickid=|bet365|1xbet|caliente\\.mx|stake\\.com|bongacams|stripchat|chaturbate|livejasmin)/i;
     const AD_IFRAME_RE = /(doubleclick|googlesyndication|adnxs|taboola|outbrain|mgid|exoclick|exosrv|realsrv|magsrv|tsyndicate|trafficjunky|trafficstars|popads|popcash|propellerads|propu\\.sh|monetag|ntfc\\.php|notix|hilltopads|clickadu|adcash|galaksion|adsterra|highperformanceformat|highrevenuegate|profitable|a-ads\\.com|adskeeper|pubfuture|bidgear)/i;
@@ -85,7 +82,6 @@ const androidContentShield = `(() => {
         return origOpen ? origOpen.call(this, url, name, specs) : null;
       };
     } catch {}
-    // Block ad push notifications
     try {
       if (typeof window.Notification === 'function') {
         window.Notification.requestPermission = function (cb) {
@@ -97,7 +93,6 @@ const androidContentShield = `(() => {
         };
       }
     } catch {}
-    // Neutralize common popunder script loaders
     for (const k of ['popMagic', 'betterJsPop', '_pop', 'aclib']) {
       try {
         Object.defineProperty(window, k, { configurable: true, get: () => undefined, set: () => {} });
@@ -115,7 +110,6 @@ const androidContentShield = `(() => {
       }
     } catch {}
     const AD_MODAL_RE = /(haga clic en permitir|pulsa permitir|click allow|tap allow|verify you are human|su dispositivo est[aá] infectado|ganaste un premio|desactiva tu bloqueador|recompensas incre[ií]bles)/i;
-    // Remove invisible full-screen click-hijack overlays & ad iframes
     const killOverlays = () => {
       if (!window.__rustnetShieldsEnabled) return;
       ensureCss();
@@ -166,7 +160,6 @@ const androidContentShield = `(() => {
     return;
   }
 
-  // YouTube ad stripper + live playerResponse cache for Analizar -> Multimedia
   const AD_ARRAY_KEYS = ['adPlacements', 'playerAds', 'adSlots'];
   const AD_DEL_KEYS = ['adBreakHeartbeatParams', 'adBreakParams', 'adParams', 'adRequestConfig'];
   function stripAds(obj, depth) {
@@ -314,6 +307,14 @@ const androidContentShield = `(() => {
   annotate();
 })();`;
 
-fs.writeFileSync(path.join(outDir, 'content-shield.js'), androidContentShield, 'utf8');
+for (const dir of [androidOutDir, tauriOutDir]) {
+  fs.writeFileSync(path.join(dir, 'adblock-domains.txt'), domainsText, 'utf8');
+  fs.writeFileSync(path.join(dir, 'global-ad.css'), globalCss, 'utf8');
+  fs.writeFileSync(path.join(dir, 'youtube-ad.css'), youtubeCss, 'utf8');
+  fs.writeFileSync(path.join(dir, 'audit-bootstrap.js'), auditBootstrapJs, 'utf8');
+  fs.writeFileSync(path.join(dir, 'overflow-check.js'), overflowCheckJs, 'utf8');
+  fs.writeFileSync(path.join(dir, 'audit-engine.js'), auditEngineJs, 'utf8');
+  fs.writeFileSync(path.join(dir, 'content-shield.js'), contentShieldJs, 'utf8');
+}
 
-console.log(`ANDROID_ASSETS_OK domains=${domains.length} out=${outDir}`);
+console.log(`PLATFORM_ASSETS_OK domains=${domains.length} dirs=android-native/generated,src-tauri/generated`);

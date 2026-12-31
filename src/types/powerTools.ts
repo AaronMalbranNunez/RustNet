@@ -126,11 +126,25 @@ export interface WorkspaceTabSnapshot {
   isPrivate?: boolean;
 }
 
+export type WorkspacePurpose =
+  | 'work'
+  | 'chill'
+  | 'study'
+  | 'dev'
+  | 'gaming'
+  | 'personal'
+  | 'custom';
+
 export interface WorkspaceItem {
   id: string;
   name: string;
   icon: string;
   color: string;
+  purpose?: WorkspacePurpose;
+  description?: string;
+  pinnedDefault?: boolean;
+  isStartup?: boolean;
+  lastActiveTabId?: string;
   tabs: WorkspaceTabSnapshot[];
   createdAt: string;
 }

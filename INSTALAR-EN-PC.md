@@ -1,34 +1,36 @@
-# Instalar RustNet Browser en PC (Motor Chromium Real)
+# Instalar RustNet Browser en PC (Tauri v2 — Rust + WebView2)
 
-Este proyecto incluye un motor de navegador real basado en **Electron (Chromium `WebContentsView`)** que abre **YouTube, Google, WhatsApp Web y cualquier sitio web real** directamente dentro de las pestañas de RustNet, con bloqueo real de rastreadores (Shields), sesiones privadas aisladas y gestor de descargas real.
+RustNet Browser ahora corre sobre **Tauri v2 (Rust + Microsoft Edge WebView2 nativo)**, lo que reduce el instalador de Windows de ~80 MB (Electron) a **~10 MB**, con menor consumo de RAM, DRM Widevine integrado de forma nativa y lectura SQLite/DPAPI directa en Rust.
 
-## Opción 0 (la más fácil): Descargar el `.exe` listo sin instalar Node.js
+## Opción 0 (la más fácil): Descargar el `.exe` listo sin instalar nada
 1. Sincroniza este proyecto con tu **GitHub**.
 2. En tu repositorio de GitHub, abre la pestaña **Actions**.
-3. Espera unos minutos a que termine **Build Windows Installer (.exe)** (puedes lanzarlo a mano con **Run workflow**).
-4. Haz clic en el flujo terminado y descarga **`RustNet-Browser-Windows-Installer`** en la sección **Artifacts**.
-5. Descomprime el `.zip` y haz doble clic en **`RustNet-Browser-Setup-1.0.0.exe`** para instalarlo como cualquier programa normal.
+3. Espera unos minutos a que termine **Build Windows Installer (.exe)** (o lánzalo manualmente con **Run workflow**).
+4. Descarga **`RustNet-Browser-Windows-Installer`** en la sección **Artifacts**.
+5. Descomprime el `.zip` y ejecuta el instalador **NSIS `.exe`** generado.
 
-## Requisitos (solo para compilarlo tú mismo en tu PC)
-1. **Node.js LTS** instalado desde [https://nodejs.org](https://nodejs.org) (reinicia PowerShell después de instalar).
+## Requisitos (solo si lo compilas tú mismo en tu PC)
+1. **Node.js LTS** desde [https://nodejs.org](https://nodejs.org).
+2. **Rustup** (con Visual Studio Build Tools C++) desde [https://rustup.rs](https://rustup.rs).
 
 ## Opción 1: Automático en Windows (1 clic)
-Haz doble clic en **`instalar-windows.bat`**. Al terminar se abrirá la carpeta **`release/`** con el instalador **`RustNet Browser Setup.exe`**.
+Haz doble clic en **`instalar-windows.bat`**. Al terminar se abrirá **`src-tauri/target/release/bundle/nsis/`** con tu instalador `.exe`.
 
 ## Opción 2: Por terminal (PowerShell / CMD)
 ```bash
-npm install
-npm install -D electron electron-builder
+npm install --legacy-peer-deps
 
-# Para abrir RustNet directamente con motor Chromium real:
-npm run electron:start
+# Abrir RustNet en desarrollo con motor real Tauri v2:
+npm run tauri:dev
 
-# Para crear el instalador .exe en la carpeta release/:
-npm run electron:build
+# Compilar instalador .exe ligero (~10 MB):
+npm run tauri:build
 ```
 
-## ¿Qué funciona en modo Desktop (Chromium real)?
-- **YouTube, Google, GitHub, Reddit y cualquier web** se abren dentro de las pestañas de RustNet (sin bloqueos de `X-Frame-Options`).
-- **Shields real**: bloquea peticiones a dominios de publicidad y analítica con `webRequest.onBeforeRequest` y muestra el conteo real por pestaña.
-- **Pestañas privadas reales**: particiones de memoria aisladas que borran caché y cookies al cerrar la pestaña.
-- **Atrás / Adelante / Recargar / Descargas** conectados directamente al motor Chromium.
+## ¿Qué incluye la versión Tauri v2?
+- **Multi-WebView real**: Chrome, YouTube, Gmail y cualquier sitio web en pestañas aisladas.
+- **Detección de región por IP**: Evita que Google o Gmail se abran en ruso (`google.ru` / `?hl=ru`).
+- **Shields + Reglas compartidas**: Listas integradas + sincronización de 70k+ dominios (`StevenBlack` + `pgl.yoyo`).
+- **Importador nativo en Rust**: SQLite integrado (`rusqlite bundled`) + Win32 DPAPI + AES-256-GCM.
+- **Descargas Turbo (4x)** + soporte automático `yt-dlp`.
+- **Sincronización en la nube** con Firebase Auth/Firestore (compatible con la app Android).

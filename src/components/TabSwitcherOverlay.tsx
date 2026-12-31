@@ -224,6 +224,11 @@ const SwipeableTabCard: React.FC<SwipeableTabCardProps> = ({
 export const TabSwitcherOverlay: React.FC = () => {
   const {
     tabs,
+    workspaceTabs,
+    workspaces,
+    activeWorkspaceId,
+    switchWorkspace,
+    setWorkspaceManagerOpen,
     activeTab,
     tabSwitcherOpen,
     setTabSwitcherOpen,
@@ -256,8 +261,8 @@ export const TabSwitcherOverlay: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [tabSwitcherOpen, setTabSwitcherOpen]);
 
-  const normalTabs = useMemo(() => tabs.filter((tab) => !tab.isPrivate), [tabs]);
-  const privateTabs = useMemo(() => tabs.filter((tab) => tab.isPrivate), [tabs]);
+  const normalTabs = useMemo(() => workspaceTabs.filter((tab) => !tab.isPrivate), [workspaceTabs]);
+  const privateTabs = useMemo(() => workspaceTabs.filter((tab) => tab.isPrivate), [workspaceTabs]);
   const groupTabs = group === 'private' ? privateTabs : normalTabs;
 
   const filteredTabs = useMemo(() => {
@@ -343,6 +348,54 @@ export const TabSwitcherOverlay: React.FC = () => {
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
             </button>
           </div>
+        </div>
+
+        {/* Zen-style Workspace switcher bar */}
+        <div className="px-3.5 sm:px-5 py-2 shrink-0 flex items-center justify-between gap-2 bg-light-surface-container-low/90 dark:bg-dark-surface-container-low/90 border-b border-light-outline-variant/40 dark:border-dark-outline-variant/60">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {workspaces.map((ws) => {
+              const active = ws.id === activeWorkspaceId;
+              const wsCount = tabs.filter((tab) => (tab.workspaceId || workspaces[0]?.id) === ws.id).length;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => switchWorkspace(ws.id)}
+                  style={
+                    active
+                      ? { backgroundColor: `${ws.color}22`, borderColor: `${ws.color}88`, color: ws.color }
+                      : undefined
+                  }
+                  className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? ''
+                      : 'border-light-outline-variant/50 dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                  }`}
+                >
+                  <span
+                    className="material-symbols-outlined text-[14px]"
+                    style={!active ? { color: ws.color } : undefined}
+                    aria-hidden="true"
+                  >
+                    {ws.icon || 'workspaces'}
+                  </span>
+                  <span>{ws.name}</span>
+                  <span className="text-[10px] font-mono opacity-75">{wsCount}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTabSwitcherOpen(false);
+              setWorkspaceManagerOpen(true);
+            }}
+            className="h-7 px-2 rounded-lg text-[11px] font-semibold text-light-primary dark:text-electric-blue hover:bg-light-primary/10 dark:hover:bg-electric-blue/15 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">tune</span>
+            <span className="hidden sm:inline">Ventanas</span>
+          </button>
         </div>
 
         {/* Search bar when user has many tabs */}

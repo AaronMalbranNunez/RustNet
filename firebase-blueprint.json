@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private root user account profile and sync preferences for cross-device RustNet sync.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address (strictly owner-only PII).",
+          "maxLength": 256
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 100
+        },
+        "syncPrefs": {
+          "type": "object",
+          "description": "Boolean sync toggles for passwords, history, bookmarks, and openTabs."
+        },
+        "vaultSalt": {
+          "type": "string",
+          "description": "Base64 PBKDF2 salt used to derive the local AES-256-GCM vault key.",
+          "maxLength": 128
+        },
+        "vaultVerifier": {
+          "type": "string",
+          "description": "AES-256-GCM encrypted verification token to validate passphrase across devices.",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "syncPrefs", "createdAt", "updatedAt"]
+    },
+    "SyncedBookmark": {
+      "title": "SyncedBookmark",
+      "description": "Cross-device synced bookmark item belonging to a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "url", "folder", "icon", "createdAt", "updatedAt"]
+    },
+    "SyncedReadingItem": {
+      "title": "SyncedReadingItem",
+      "description": "Cross-device synced Reading List entry belonging to a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "readTime": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "articleId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "source", "readTime", "url", "articleId", "createdAt", "updatedAt"]
+    },
+    "SyncedHistoryItem": {
+      "title": "SyncedHistoryItem",
+      "description": "Cross-device synced browsing history entry belonging to a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "route": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "visitedAtMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "url", "route", "time", "visitedAtMs", "createdAt", "updatedAt"]
+    },
+    "SyncedVaultEntry": {
+      "title": "SyncedVaultEntry",
+      "description": "Client-side AES-256-GCM encrypted credential vault item belonging to a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "domain": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "cipherPayload": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "domain", "cipherPayload", "createdAt", "updatedAt"]
+    },
+    "SyncedDevice": {
+      "title": "SyncedDevice",
+      "description": "Registered PC or Android RustNet device connected to the user's account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["windows", "android", "macos", "linux", "web"],
+          "maxLength": 16
+        },
+        "tabsCount": {
+          "type": "number"
+        },
+        "workspacesCount": {
+          "type": "number"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "deviceName", "platform", "tabsCount", "workspacesCount", "lastSeenAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User account root document containing PII and encrypted vault metadata."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/SyncedBookmark" },
+      "description": "Synced bookmarks subcollection owned by userId."
+    },
+    "/users/{userId}/readingList/{itemId}": {
+      "schema": { "$ref": "#/entities/SyncedReadingItem" },
+      "description": "Synced reading list items owned by userId."
+    },
+    "/users/{userId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/SyncedHistoryItem" },
+      "description": "Synced browsing history entries owned by userId."
+    },
+    "/users/{userId}/vault/{entryId}": {
+      "schema": { "$ref": "#/entities/SyncedVaultEntry" },
+      "description": "AES-256-GCM encrypted password vault entries owned by userId."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/SyncedDevice" },
+      "description": "Connected PC and Android devices linked to this RustNet account."
+    }
+  }
+}

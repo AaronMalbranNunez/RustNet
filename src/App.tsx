@@ -3,34 +3,44 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { BrowserChrome } from './components/BrowserChrome';
 import { CommandPalette } from './components/CommandPalette';
 import { ContextMenu } from './components/ContextMenu';
+import { FirestoreErrorBoundary } from './components/FirestoreErrorBoundary';
 import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SetupInstaller } from './components/SetupInstaller';
 import { SplitViewPane } from './components/SplitViewPane';
 import { TabSwitcherOverlay } from './components/TabSwitcherOverlay';
+import { WorkspaceManagerModal } from './components/WorkspaceManagerModal';
 import { BrowserProvider, useBrowser } from './context/BrowserContext';
-import { AccountImportView } from './views/AccountImportView';
-import { AdvancedToolsView } from './views/AdvancedToolsView';
-import { BangsView } from './views/BangsView';
-import { BookmarksView } from './views/BookmarksView';
-import { DownloadsHistoryView } from './views/DownloadsHistoryView';
-import { ExtensionsView } from './views/ExtensionsView';
-import { ImageSearchView } from './views/ImageSearchView';
 import { NewTabView } from './views/NewTabView';
-import { NewsSearchView } from './views/NewsSearchView';
-import { PowerToolsView } from './views/PowerToolsView';
-import { PrivacySettingsView } from './views/PrivacySettingsView';
 import { PrivateWindowView } from './views/PrivateWindowView';
 import { ReaderModeView } from './views/ReaderModeView';
 import { SearchResultsView } from './views/SearchResultsView';
-import { SiteAuditView } from './views/SiteAuditView';
-import { VideoSearchView } from './views/VideoSearchView';
+
+const AccountImportView = lazy(() => import('./views/AccountImportView').then((m) => ({ default: m.AccountImportView })));
+const AdvancedToolsView = lazy(() => import('./views/AdvancedToolsView').then((m) => ({ default: m.AdvancedToolsView })));
+const BangsView = lazy(() => import('./views/BangsView').then((m) => ({ default: m.BangsView })));
+const BookmarksView = lazy(() => import('./views/BookmarksView').then((m) => ({ default: m.BookmarksView })));
+const DownloadsHistoryView = lazy(() => import('./views/DownloadsHistoryView').then((m) => ({ default: m.DownloadsHistoryView })));
+const ExtensionsView = lazy(() => import('./views/ExtensionsView').then((m) => ({ default: m.ExtensionsView })));
+const ImageSearchView = lazy(() => import('./views/ImageSearchView').then((m) => ({ default: m.ImageSearchView })));
+const NewsSearchView = lazy(() => import('./views/NewsSearchView').then((m) => ({ default: m.NewsSearchView })));
+const PowerToolsView = lazy(() => import('./views/PowerToolsView').then((m) => ({ default: m.PowerToolsView })));
+const PrivacySettingsView = lazy(() => import('./views/PrivacySettingsView').then((m) => ({ default: m.PrivacySettingsView })));
+const SiteAuditView = lazy(() => import('./views/SiteAuditView').then((m) => ({ default: m.SiteAuditView })));
+const VideoSearchView = lazy(() => import('./views/VideoSearchView').then((m) => ({ default: m.VideoSearchView })));
+
+const ViewChunkFallback: React.FC = () => (
+  <div className="min-h-[calc(100vh-84px)] flex items-center justify-center p-8">
+    <div className="w-7 h-7 rounded-full border-2 border-light-primary dark:border-electric-blue border-t-transparent animate-spin" />
+  </div>
+);
 
 const BrowserViewport: React.FC = () => {
-  const { activeTab, toast, reloadPulse, toggleReaderMode, viewportPreset, splitView, t } = useBrowser();
+  const { activeTab, toast, reloadPulse, toggleReaderMode, viewportPreset, splitView, setupCompleted, t } = useBrowser();
   const [readerScale, setReaderScale] = useState(1);
   const inlineReaderOn = Boolean(activeTab.readerActive && activeTab.route !== 'web' && activeTab.route !== 'reader');
   const previewSimWidth = viewportPreset !== 'auto' && activeTab.route !== 'web' && activeTab.route !== 'audit' ? viewportPreset : undefined;
@@ -130,13 +140,17 @@ const BrowserViewport: React.FC = () => {
           ...(splitView.enabled && !previewSimWidth ? { width: `calc(${Math.round(splitView.ratio * 100)}% - 2px)` } : {}),
         }}
       >
-        {renderView()}
+        <Suspense fallback={<ViewChunkFallback />}>{renderView()}</Suspense>
       </main>
+
+      {/* Initial Language Setup Installer */}
+      {!setupCompleted && <SetupInstaller />}
 
       {/* Side-by-side Split View pane, Command Palette, Tab Grid Switcher, Mobile Menu & Context Menu */}
       <SplitViewPane />
       <CommandPalette />
       <TabSwitcherOverlay />
+      <WorkspaceManagerModal />
       <MobileMenuSheet />
       <ContextMenu />
 
@@ -163,7 +177,9 @@ const BrowserViewport: React.FC = () => {
 export default function App() {
   return (
     <BrowserProvider>
-      <BrowserViewport />
+      <FirestoreErrorBoundary>
+        <BrowserViewport />
+      </FirestoreErrorBoundary>
     </BrowserProvider>
   );
 }

@@ -1,0 +1,35 @@
+[package]
+name = "rustnet-browser"
+version = "1.0.0"
+description = "RustNet Browser — Privacy-focused Tauri v2 desktop browser"
+authors = ["AaronMalbranNunez"]
+edition = "2021"
+
+[lib]
+name = "rustnet_browser_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "^2.8", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+aes-gcm = "0.10"
+base64 = "0.22"
+url = "2"
+dirs = "5"
+rfd = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

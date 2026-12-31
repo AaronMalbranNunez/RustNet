@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useBrowser } from '../context/BrowserContext';
 import type { LangCode } from '../types/rustnet';
+import { DARK_PALETTES } from '../utils/darkPalettes';
 
 export const MobileMenuSheet: React.FC = () => {
   const {
@@ -20,6 +21,8 @@ export const MobileMenuSheet: React.FC = () => {
     setViewportPreset,
     isDark,
     toggleTheme,
+    darkPalette,
+    setDarkPalette,
     lang,
     setLang,
     turboDownloadsEnabled,
@@ -32,6 +35,11 @@ export const MobileMenuSheet: React.FC = () => {
     clearCurrentSiteData,
     closeSiteAudit,
     closeDevTools,
+    openSetup,
+    workspaces,
+    activeWorkspaceId,
+    switchWorkspace,
+    setWorkspaceManagerOpen,
     t,
   } = useBrowser();
 
@@ -117,6 +125,53 @@ export const MobileMenuSheet: React.FC = () => {
 
         {/* Actions list */}
         <div className="px-3 pt-2 max-h-[60vh] overflow-y-auto space-y-1">
+          {/* Zen-style Workspaces quick strip */}
+          <div className="pb-1.5">
+            <div className="flex items-center justify-between px-1 pb-1">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                {lang === 'es' ? 'Ventanas' : lang === 'pt' ? 'Janelas' : lang === 'fr' ? 'Espaces' : 'Workspaces'}
+              </span>
+              <button
+                type="button"
+                onClick={() => runAndClose(() => setWorkspaceManagerOpen(true))}
+                className="text-[11px] font-semibold text-light-primary dark:text-electric-blue hover:underline cursor-pointer"
+              >
+                {lang === 'es' ? 'Gestionar' : lang === 'pt' ? 'Gerenciar' : lang === 'fr' ? 'Gérer' : 'Manage'}
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {workspaces.map((ws) => {
+                const active = ws.id === activeWorkspaceId;
+                return (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    onClick={() => runAndClose(() => switchWorkspace(ws.id))}
+                    style={
+                      active
+                        ? { backgroundColor: `${ws.color}22`, borderColor: `${ws.color}88`, color: ws.color }
+                        : undefined
+                    }
+                    className={`h-8 px-2.5 rounded-lg border text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? ''
+                        : 'border-light-outline-variant/50 dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low text-light-on-surface dark:text-dark-on-surface'
+                    }`}
+                  >
+                    <span
+                      className="material-symbols-outlined text-[15px]"
+                      style={!active ? { color: ws.color } : undefined}
+                      aria-hidden="true"
+                    >
+                      {ws.icon || 'workspaces'}
+                    </span>
+                    <span>{ws.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2 pb-1.5">
             <button
               type="button"
@@ -292,11 +347,33 @@ export const MobileMenuSheet: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => runAndClose(() => openSettingsTab('settings-account'))}
+            className="w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13.5px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px] text-light-primary dark:text-electric-blue" aria-hidden="true">person</span>
+            <span className="flex-1 text-left">
+              {lang === 'es' ? 'Cuenta, Sync e Importar' : lang === 'pt' ? 'Conta e Sincronização' : lang === 'fr' ? 'Compte et Sync' : 'Account & Sync'}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => runAndClose(() => openSettingsTab('settings-privacy'))}
             className="w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13.5px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
           >
             <span className="material-symbols-outlined text-[19px] text-light-on-surface-variant dark:text-dark-on-surface-variant" aria-hidden="true">settings</span>
             <span className="flex-1 text-left">{t('settings')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => runAndClose(openSetup)}
+            className="w-full h-10 px-3 rounded-xl flex items-center gap-3 text-[13.5px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px] text-light-primary dark:text-electric-blue" aria-hidden="true">install_desktop</span>
+            <span className="flex-1 text-left">
+              {lang === 'es' ? 'Instalador inicial' : lang === 'pt' ? 'Instalador inicial' : lang === 'fr' ? 'Installation initiale' : 'Setup Installer'}
+            </span>
           </button>
 
           {/* Responsive Viewport Simulator (desktop only — tucked away cleanly!) */}
@@ -319,6 +396,35 @@ export const MobileMenuSheet: React.FC = () => {
                     }`}
                   >
                     {w === 'auto' ? 'Auto' : w}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+            <span className="text-[11.5px] font-medium text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              {lang === 'es' ? 'Tema estudio' : 'Studio theme'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {DARK_PALETTES.map((pal) => {
+                const active = isDark && darkPalette === pal.id;
+                return (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    onClick={(e) => setDarkPalette(pal.id, e)}
+                    title={pal.name[lang]}
+                    aria-label={pal.name[lang]}
+                    aria-pressed={active}
+                    className={`w-6 h-6 rounded-full border-2 transition-transform duration-150 active:scale-90 cursor-pointer flex items-center justify-center ${
+                      active ? 'scale-110 border-white shadow-sm' : 'border-white/20 opacity-80 hover:opacity-100 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: pal.tokens.accent }}
+                  >
+                    {active && (
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: pal.tokens.onAccent }} />
+                    )}
                   </button>
                 );
               })}

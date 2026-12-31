@@ -32,6 +32,10 @@ export const CommandPalette: React.FC = () => {
     clearCurrentSiteData,
     toggleTheme,
     workspaces,
+    activeWorkspaceId,
+    switchWorkspace,
+    setWorkspaceManagerOpen,
+    moveTabToWorkspace,
     restoreWorkspace,
     saveWorkspace,
   } = useBrowser();
@@ -69,16 +73,27 @@ export const CommandPalette: React.FC = () => {
       { id: 'privacy', label: 'Privacidad y Escudos / VPN Proxy', hint: 'Ajustes', icon: 'shield', run: () => { openSettingsTab('settings-privacy'); close(); } },
       { id: 'theme', label: 'Cambiar tema Claro / Oscuro', hint: 'Tema', icon: 'contrast', run: () => { toggleTheme(); close(); } },
       { id: 'save-ws', label: 'Guardar pestañas actuales como Workspace', hint: 'Grupo', icon: 'workspaces', run: () => { saveWorkspace(`Sesión ${new Date().toLocaleTimeString().slice(0, 5)}`); close(); } },
+      { id: 'manage-ws', label: 'Gestionar ventanas de trabajo (Trabajo, Chill...)', hint: 'Zen', icon: 'tune', run: () => { close(); setWorkspaceManagerOpen(true); } },
     ];
 
     for (const ws of workspaces) {
+      const wsCount = tabs.filter((t) => (t.workspaceId || workspaces[0]?.id) === ws.id).length;
       base.push({
         id: `ws-${ws.id}`,
-        label: `Abrir Workspace: ${ws.name}`,
-        hint: `${ws.tabs.length} tabs`,
-        icon: 'folder_open',
-        run: () => { restoreWorkspace(ws.id); close(); },
+        label: `Cambiar a ventana: ${ws.name}`,
+        hint: ws.id === activeWorkspaceId ? 'Activa' : `${wsCount} tabs`,
+        icon: ws.icon || 'folder_open',
+        run: () => { switchWorkspace(ws.id); close(); },
       });
+      if (ws.id !== activeWorkspaceId) {
+        base.push({
+          id: `ws-move-${ws.id}`,
+          label: `Mover pestaña actual a: ${ws.name}`,
+          hint: 'Mover',
+          icon: 'drive_file_move',
+          run: () => { moveTabToWorkspace(activeTabId, ws.id); close(); },
+        });
+      }
     }
 
     for (const tab of tabs) {
@@ -94,19 +109,23 @@ export const CommandPalette: React.FC = () => {
     return base;
   }, [
     activeTabId,
+    activeWorkspaceId,
     addNewTab,
     captureScreenshot,
     clearCurrentSiteData,
     closeDevTools,
     closeSiteAudit,
     exportPdf,
+    moveTabToWorkspace,
     openSettingsTab,
     restoreWorkspace,
     runSiteAudit,
     saveWorkspace,
     selectTab,
     setCommandPaletteOpen,
+    setWorkspaceManagerOpen,
     suspendTab,
+    switchWorkspace,
     tabs,
     toggleDevTools,
     toggleReaderMode,

@@ -38,6 +38,32 @@ export const VIDEO_DOWNLOAD_QUALITIES: ReadonlyArray<{
   { value: 'audio', label: 'Solo audio (MP3/M4A)', shortLabel: 'Audio' },
 ];
 
+export interface DetectedBrowserProfile {
+  id: string;
+  browserId: string;
+  browserName: string;
+  profileFolder: string;
+  profileName: string;
+  kind: 'chromium' | 'firefox';
+  counts: {
+    passwords: number;
+    history: number;
+    bookmarks: number;
+  };
+}
+
+export interface BrowserImportResult {
+  ok: boolean;
+  error?: string;
+  browserName?: string;
+  profileName?: string;
+  bookmarks?: Array<{ title: string; url: string; folder: string; icon: string }>;
+  history?: Array<{ id: string; time: string; title: string; url: string; route: 'web' }>;
+  passwords?: import('../types/rustnet').PasswordEntry[];
+  appBoundCount?: number;
+  undecryptableCount?: number;
+}
+
 export interface RustNetDesktopBridge {
   isDesktop: true;
   isAndroid?: boolean;
@@ -147,12 +173,31 @@ export interface RustNetDesktopBridge {
     filename?: string
   ) => Promise<{ ok: boolean; mode?: 'file' | 'folder'; error?: string }>;
   openDownloadsFolder: () => Promise<{ ok: boolean; error?: string }>;
+  detectBrowsers?: () => Promise<DetectedBrowserProfile[]>;
+  importBrowserData?: (options: {
+    profileId: string;
+    passwords: boolean;
+    history: boolean;
+    bookmarks: boolean;
+  }) => Promise<BrowserImportResult>;
+  getNetworkRegion?: () => Promise<import('./networkRegion').NetworkRegionState>;
+  refreshNetworkRegion?: () => Promise<import('./networkRegion').NetworkRegionState>;
+  setNetworkRegionOverride?: (mode: string) => Promise<import('./networkRegion').NetworkRegionState>;
+  clearGoogleLangCookies?: () => Promise<{ ok: boolean; error?: string }>;
+  setRegionConfig?: (cfg: {
+    countryCode: string;
+    hl: string;
+    gl: string;
+    googleDomain: string;
+    acceptLanguage: string;
+  }) => void;
   downloadAction: (id: string, action: 'pause' | 'resume' | 'cancel') => void;
   onTabUpdated: (cb: (payload: DesktopTabUpdate) => void) => () => void;
   onBlockedCount: (cb: (payload: { tabId: string; count: number }) => void) => () => void;
   onOpenUrlInNewTab: (cb: (payload: { url: string; isPrivate: boolean }) => void) => () => void;
   onExitWebView: (cb: (payload: { tabId: string }) => void) => () => void;
   onDownloadUpdate: (cb: (payload: DesktopDownloadUpdate) => void) => () => void;
+  onRegionUpdated?: (cb: (payload: import('./networkRegion').NetworkRegionState) => void) => () => void;
   onContextAction?: (
     cb: (payload: { action: 'bookmark' | 'audit' | 'toast' | 'command-palette' | 'split-url'; tabId?: string; url?: string; title?: string; message?: string }) => void
   ) => () => void;
