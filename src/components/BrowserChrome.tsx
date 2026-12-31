@@ -4,9 +4,11 @@ import type { LangCode } from '../types/rustnet';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ShieldsPopover } from './ShieldsPopover';
 import { DownloadsPopover } from './DownloadsPopover';
+import { PasswordsPopover } from './PasswordsPopover';
 import { SafetyPopover } from './SafetyPopover';
 import { getDesktopBridge } from '../utils/desktopBridge';
 import { startTauriWindowDrag } from '../utils/tauriBridge';
+import { matchPasswordsForUrl } from '../utils/passwordMatch';
 
 export const BrowserChrome: React.FC = () => {
   const {
@@ -52,6 +54,9 @@ export const BrowserChrome: React.FC = () => {
     downloads,
     downloadsOpen,
     setDownloadsOpen,
+    passwordsOpen,
+    setPasswordsOpen,
+    vaultPasswords,
     downloadsIndicatorVisible,
     turboDownloadsEnabled,
     omniboxFocusNonce,
@@ -68,6 +73,10 @@ export const BrowserChrome: React.FC = () => {
     activeTab.url === 'rustnet://newtab' ||
     activeTab.url === 'rustnet://private';
   const displayUrl = isBlankTab ? '' : activeTab.url;
+  const matchedPasswordsCount = React.useMemo(
+    () => (isBlankTab ? 0 : matchPasswordsForUrl(activeTab.webUrl || activeTab.url, vaultPasswords).length),
+    [isBlankTab, activeTab.webUrl, activeTab.url, vaultPasswords]
+  );
 
   const [omniboxValue, setOmniboxValue] = useState(displayUrl);
   const headerRef = React.useRef<HTMLElement | null>(null);
@@ -766,6 +775,43 @@ export const BrowserChrome: React.FC = () => {
               />
 
               <div className="flex items-center gap-0.5 shrink-0">
+                {!isBlankTab && (
+                  <button
+                    type="button"
+                    data-passwords-trigger="true"
+                    onClick={() => {
+                      setSafetyOpen(false);
+                      setShieldsOpen(false);
+                      setDownloadsOpen(false);
+                      setMobileMenuOpen(false);
+                      setPasswordsOpen((open) => !open);
+                    }}
+                    aria-label={isEs ? 'Claves para este sitio' : 'Passwords for this site'}
+                    aria-expanded={passwordsOpen}
+                    title={
+                      matchedPasswordsCount > 0
+                        ? isEs
+                          ? `${matchedPasswordsCount} clave${matchedPasswordsCount === 1 ? '' : 's'} guardada${matchedPasswordsCount === 1 ? '' : 's'} para este sitio`
+                          : `${matchedPasswordsCount} saved password${matchedPasswordsCount === 1 ? '' : 's'} for this site`
+                        : isEs
+                        ? 'Claves para este sitio'
+                        : 'Passwords for this site'
+                    }
+                    className={`relative h-6 px-1 rounded-full inline-flex items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                      passwordsOpen || matchedPasswordsCount > 0
+                        ? 'text-light-primary dark:text-electric-blue bg-light-primary/15 dark:bg-electric-blue/20 hover:brightness-105'
+                        : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:bg-black/5 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">vpn_key</span>
+                    {matchedPasswordsCount > 0 && (
+                      <span className="text-[10px] font-mono font-bold tabular-nums pr-0.5">
+                        {matchedPasswordsCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={toggleCurrentBookmark}
@@ -842,6 +888,7 @@ export const BrowserChrome: React.FC = () => {
                 setSafetyOpen(false);
                 setShieldsOpen(false);
                 setDownloadsOpen(false);
+                setPasswordsOpen(false);
                 setMobileMenuOpen(false);
                 setCommandPaletteOpen(true);
               }}
@@ -877,6 +924,7 @@ export const BrowserChrome: React.FC = () => {
               onClick={() => {
                 setSafetyOpen(false);
                 setShieldsOpen(false);
+                setPasswordsOpen(false);
                 setMobileMenuOpen(false);
                 setDownloadsOpen((open) => !open);
               }}
@@ -926,6 +974,7 @@ export const BrowserChrome: React.FC = () => {
                 onClick={() => {
                   setSafetyOpen(false);
                   setDownloadsOpen(false);
+                  setPasswordsOpen(false);
                   setMobileMenuOpen(false);
                   setShieldsOpen((open) => !open);
                 }}
@@ -943,6 +992,7 @@ export const BrowserChrome: React.FC = () => {
                 onClick={() => {
                   setSafetyOpen(false);
                   setDownloadsOpen(false);
+                  setPasswordsOpen(false);
                   setMobileMenuOpen(false);
                   setShieldsOpen((open) => !open);
                 }}
@@ -1037,6 +1087,7 @@ export const BrowserChrome: React.FC = () => {
       <SafetyPopover />
       <ShieldsPopover />
       <DownloadsPopover />
+      <PasswordsPopover />
     </header>
   );
 };

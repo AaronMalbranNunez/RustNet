@@ -1,8 +1,10 @@
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -23,6 +25,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { getDesktopBridge } from '../utils/desktopBridge';
 import type {
   BookmarkItem,
@@ -112,9 +115,54 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return cred.user;
 }
 
+function formatAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  if (code === 'auth/popup-blocked') {
+    return 'Ventana emergente bloqueada. En PC se usa el navegador del sistema para iniciar sesión con Google.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Se cerró la ventana de inicio de sesión antes de completar.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Dominio no autorizado en Firebase Auth (agrega "localhost" en Authorized domains).';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+    return 'Correo o contraseña incorrectos.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Ese correo ya está registrado. Usa "Iniciar sesión".';
+  }
+  if (code === 'auth/weak-password') {
+    return 'La contraseña debe tener al menos 6 caracteres.';
+  }
+  return err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.';
+}
+
 export async function signInWithGooglePopup(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+  const bridge = getDesktopBridge();
+  if (bridge?.googleOAuthDesktop) {
+    const res = await bridge.googleOAuthDesktop({
+      apiKey: firebaseConfig.apiKey,
+      authDomain: firebaseConfig.authDomain,
+      projectId: firebaseConfig.projectId,
+      appId: firebaseConfig.appId,
+      messagingSenderId: firebaseConfig.messagingSenderId,
+      storageBucket: firebaseConfig.storageBucket,
+    });
+    if (!res?.ok || (!res.idToken && !res.accessToken)) {
+      throw new Error(res?.error || 'No se pudo completar el inicio de sesión con Google.');
+    }
+    const credential = GoogleAuthProvider.credential(res.idToken || null, res.accessToken || null);
+    const cred = await signInWithCredential(auth, credential);
+    return cred.user;
+  }
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
 }
 
 export async function resendVerification(): Promise<void> {

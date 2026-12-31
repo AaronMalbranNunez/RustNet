@@ -1,6 +1,7 @@
 pub mod adblock;
 pub mod browser_import;
 pub mod downloads;
+pub mod oauth;
 pub mod power_tools;
 pub mod region;
 pub mod webview_tabs;
@@ -732,6 +733,71 @@ fn get_bootstrap_prefs() -> Value {
     }
 }
 
+#[tauri::command]
+async fn google_oauth_desktop(firebase_config: Value) -> Value {
+    oauth::run_google_oauth_loopback(firebase_config).await
+}
+
+#[tauri::command]
+async fn autofill_credentials(
+    app: AppHandle,
+    tab_id: String,
+    username: String,
+    password: String,
+) -> Value {
+    let u_json = serde_json::to_string(&username).unwrap_or_else(|_| "\"\"".to_string());
+    let p_json = serde_json::to_string(&password).unwrap_or_else(|_| "\"\"".to_string());
+    let js = format!(
+        r#"(() => {{
+  const uVal = {u_json};
+  const pVal = {p_json};
+  const isVisible = (el) => {{
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const st = window.getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+  }};
+  const setNativeValue = (el, val) => {{
+    try {{
+      el.focus();
+      const proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+      const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+      if (desc && desc.set) desc.set.call(el, val);
+      else el.value = val;
+      el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+      el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+      return true;
+    }} catch {{ return false; }}
+  }};
+  let filledUser = false;
+  let filledPass = false;
+  const passInputs = Array.from(document.querySelectorAll('input[type="password"]')).filter(isVisible);
+  const passEl = passInputs[0] || null;
+  if (passEl && pVal) {{
+    filledPass = setNativeValue(passEl, pVal);
+  }}
+  const candidates = Array.from(document.querySelectorAll(
+    'input[type="email"], input[autocomplete*="username" i], input[autocomplete="email" i], input[name*="email" i], input[name*="user" i], input[name*="login" i], input[id*="email" i], input[id*="user" i], input[type="text"]'
+  )).filter(isVisible);
+  let userEl = null;
+  if (passEl) {{
+    const form = passEl.closest('form');
+    const inForm = form ? candidates.filter((c) => form.contains(c)) : [];
+    const pool = inForm.length > 0 ? inForm : candidates;
+    userEl = pool.find((c) => (c.compareDocumentPosition(passEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) || pool[0] || null;
+  }} else {{
+    userEl = candidates[0] || null;
+  }}
+  if (userEl && uVal && uVal !== '(sin usuario)') {{
+    filledUser = setNativeValue(userEl, uVal);
+  }}
+  return {{ ok: filledUser || filledPass, filledUser, filledPass }};
+}})()"#
+    );
+    eval_with_result(&app, &tab_id, &js, 3500).await
+}
+
 pub fn run() {
     let data_dir = dirs::data_local_dir()
         .or_else(dirs::config_dir)
@@ -811,6 +877,8 @@ pub fn run() {
             set_network_region_override,
             clear_google_lang_cookies,
             get_bootstrap_prefs,
+            google_oauth_desktop,
+            autofill_credentials,
         ])
         .setup(move |app| {
             let main_win = WindowBuilder::new(app, "main")

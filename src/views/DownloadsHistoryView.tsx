@@ -297,7 +297,7 @@ export const DownloadsHistoryView: React.FC = () => {
                         {dl.filename}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        <span>{dl.status === 'cancelled' ? 'Cancelada / Error' : dl.sizeLabel}</span>
+                        <span>{dl.status === 'cancelled' ? (dl.error ? 'Error' : 'Cancelada / Error') : dl.sizeLabel}</span>
                         <span>· {dl.domain}</span>
                         <span>· {dl.timestamp}</span>
                         {dl.sha256Verified && dl.status === 'completed' && (
@@ -307,6 +307,11 @@ export const DownloadsHistoryView: React.FC = () => {
                           </span>
                         )}
                       </div>
+                      {dl.status === 'cancelled' && dl.error && (
+                        <div className="text-[11.5px] text-red-500 dark:text-red-400 mt-0.5 line-clamp-2">
+                          {dl.error}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-auto">

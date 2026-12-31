@@ -140,6 +140,9 @@ export function installTauriBridge(): void {
     setNetworkRegionOverride: (mode) => invoke<NetworkRegionState>('set_network_region_override', { mode }),
     clearGoogleLangCookies: () => invoke('clear_google_lang_cookies'),
     getBootstrapPrefs: () => invoke('get_bootstrap_prefs'),
+    googleOAuthDesktop: (firebaseConfig) => invoke('google_oauth_desktop', { firebaseConfig }),
+    autofillCredentials: (tabId, username, password) =>
+      invoke('autofill_credentials', { tabId, username, password }),
     downloadAction: (id, action) => {
       invoke('download_action', { id, action }).catch(() => {});
     },

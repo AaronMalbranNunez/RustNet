@@ -211,7 +211,11 @@ export const SiteAuditView: React.FC = () => {
       .downloadWithYtDlp(item.url, item.filename, downloadQuality)
       .then((res) => {
         if (res?.ok) {
-          showToast(`${t('auditDownloadStarted')} ${res.filename || item.filename}`);
+          if (res.hasFfmpeg === false && (downloadQuality === '1080' || downloadQuality === 'best')) {
+            showToast('Descargando en mejor MP4 único disponible (instala ffmpeg para 1080p+).');
+          } else {
+            showToast(`${t('auditDownloadStarted')} ${res.filename || item.filename}`);
+          }
         } else {
           setYtDlpNotice({
             url: item.url,
@@ -540,9 +544,11 @@ export const SiteAuditView: React.FC = () => {
                           <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue">
                             {vid.format}
                           </span>
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            {vid.source}
-                          </span>
+                          {vid.source.toLowerCase() !== vid.format.toLowerCase() && (
+                            <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                              {vid.source}
+                            </span>
+                          )}
                           {vid.dimensions && (
                             <span className="text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
                               {vid.dimensions}

@@ -93,6 +93,7 @@ export interface DownloadItem {
   icon: string;
   sha256Verified: boolean;
   savePath?: string;
+  error?: string;
   isReal?: boolean;
 }
 

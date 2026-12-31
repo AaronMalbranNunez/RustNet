@@ -150,6 +150,8 @@ interface BrowserContextValue {
   downloads: DownloadItem[];
   downloadsOpen: boolean;
   setDownloadsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  passwordsOpen: boolean;
+  setPasswordsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   downloadsIndicatorVisible: boolean;
   toggleDownloadPause: (id: string) => void;
   cancelDownload: (id: string) => void;
@@ -459,6 +461,7 @@ function loadInitialTabsState(wsList: WorkspaceItem[]): {
 
   let nextTabs: BrowserTab[] = [];
   if (persisted && Array.isArray(persisted.tabs) && persisted.tabs.length > 0) {
+    const STARTUP_EXCLUDED_ROUTES = new Set<RouteId>(['reader', 'audit', 'settings-account']);
     nextTabs = persisted.tabs
       .map((t) => {
         const wsId = t.workspaceId && wsList.some((w) => w.id === t.workspaceId) ? t.workspaceId : fallbackWsId;
@@ -474,17 +477,20 @@ function loadInitialTabsState(wsList: WorkspaceItem[]): {
           historyIndex: typeof t.historyIndex === 'number' ? Math.max(0, t.historyIndex) : 0,
         };
       })
-      .filter((t) => pinnedIds.has(t.workspaceId || fallbackWsId));
+      .filter((t) => {
+        if (!pinnedIds.has(t.workspaceId || fallbackWsId)) return false;
+        // Never restore legacy demo tabs or transient Reader/Tool tabs on cold launch
+        if (t.id === 'tab-2' && t.route === 'reader') return false;
+        if (t.id === 'tab-3' && t.route === 'search' && t.query === 'crates.io — tokio') return false;
+        if (STARTUP_EXCLUDED_ROUTES.has(t.route)) return false;
+        return true;
+      });
   } else {
     const workWs = wsList.find((w) => w.id === 'ws-work') || wsList[0];
     const chillWs = wsList.find((w) => w.id === 'ws-chill');
-    nextTabs = [
-      makeTab('tab-1', 'newtab', 'rust async', 'memory-safety', false, workWs.id),
-      makeTab('tab-2', 'reader', 'rust programming language', 'memory-safety', false, workWs.id),
-      makeTab('tab-3', 'search', 'crates.io — tokio', 'memory-safety', false, workWs.id),
-    ];
+    nextTabs = [makeTab('tab-1', 'newtab', '', 'memory-safety', false, workWs.id)];
     if (chillWs && chillWs.id !== workWs.id) {
-      nextTabs.push(makeTab('tab-chill-1', 'newtab', 'chill', 'memory-safety', false, chillWs.id));
+      nextTabs.push(makeTab('tab-chill-1', 'newtab', '', 'memory-safety', false, chillWs.id));
     }
   }
 
@@ -578,6 +584,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [shieldsOpen, setShieldsOpen] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [passwordsOpen, setPasswordsOpen] = useState(false);
   const [tabSwitcherOpen, setTabSwitcherOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -1211,6 +1218,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         shieldsOpen ||
         safetyOpen ||
         downloadsOpen ||
+        passwordsOpen ||
         tabSwitcherOpen ||
         mobileMenuOpen ||
         contextMenuOpen ||
@@ -1222,6 +1230,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     shieldsOpen,
     safetyOpen,
     downloadsOpen,
+    passwordsOpen,
     tabSwitcherOpen,
     mobileMenuOpen,
     contextMenuOpen,
@@ -1328,11 +1337,16 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           icon: dl.status === 'completed' ? 'package_2' : dl.status === 'cancelled' ? 'error' : 'downloading',
           sha256Verified: dl.status === 'completed',
           savePath: dl.savePath,
+          error: dl.error,
           isReal: true,
         };
         if (exists) return prev.map((item) => (item.id === dl.id ? entry : item));
         return [entry, ...prev];
       });
+
+      if (dl.status === 'cancelled' && dl.error && dl.error !== 'Descarga cancelada') {
+        setToast(dl.error);
+      }
 
       setDownloadsIndicatorVisible(true);
       if (isNewStart) {
@@ -3181,6 +3195,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         downloads,
         downloadsOpen,
         setDownloadsOpen,
+        passwordsOpen,
+        setPasswordsOpen,
         downloadsIndicatorVisible,
         toggleDownloadPause,
         cancelDownload,

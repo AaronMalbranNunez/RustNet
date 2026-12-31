@@ -21,6 +21,7 @@ export interface DesktopDownloadUpdate {
   speedMbps?: number;
   status: 'downloading' | 'paused' | 'completed' | 'cancelled';
   savePath?: string;
+  error?: string;
 }
 
 export type VideoDownloadQuality = 'best' | '1080' | '720' | '480' | '360' | 'audio';
@@ -148,6 +149,7 @@ export interface RustNetDesktopBridge {
     ok: boolean;
     id?: string;
     filename?: string;
+    hasFfmpeg?: boolean;
     missingYtDlp?: boolean;
     installCommand?: string;
     command?: string;
@@ -192,6 +194,17 @@ export interface RustNetDesktopBridge {
     installDir?: string;
     version?: string;
   } | null>;
+  googleOAuthDesktop?: (firebaseConfig: Record<string, unknown>) => Promise<{
+    ok: boolean;
+    idToken?: string;
+    accessToken?: string;
+    error?: string;
+  }>;
+  autofillCredentials?: (
+    tabId: string,
+    username: string,
+    password: string
+  ) => Promise<{ ok: boolean; filledUser?: boolean; filledPass?: boolean; error?: string }>;
   setRegionConfig?: (cfg: {
     countryCode: string;
     hl: string;

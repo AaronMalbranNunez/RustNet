@@ -185,12 +185,19 @@ export const DownloadsPopover: React.FC = () => {
                       <div className="text-[12px] font-semibold font-mono text-light-on-surface dark:text-dark-on-surface truncate">
                         {dl.filename}
                       </div>
-                      <div className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums truncate">
+                      <div
+                        className={`text-[11px] tabular-nums ${
+                          dl.status === 'cancelled' && dl.error
+                            ? 'text-red-500 dark:text-red-400 line-clamp-2'
+                            : 'text-light-on-surface-variant dark:text-dark-on-surface-variant truncate'
+                        }`}
+                        title={dl.error || undefined}
+                      >
                         {isActive
                           ? `${dl.downloadedMb.toFixed(1)} MB${dl.totalMb > 0 ? ` / ${dl.totalMb} MB · ${pct}%` : ''}${dl.status === 'downloading' && dl.speedMbps > 0 ? ` · ${dl.speedMbps} MB/s` : ''}`
                           : dl.status === 'completed'
                           ? `${dl.sizeLabel} · ${t('downloadCompleteShort')}`
-                          : t('cancel')}
+                          : dl.error || t('cancel')}
                       </div>
                     </div>
                   </div>
