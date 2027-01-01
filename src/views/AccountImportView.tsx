@@ -123,9 +123,23 @@ export const AccountImportView: React.FC = () => {
 
   // E2EE Master Passphrase state
   const [vaultPassphrase, setVaultPassphrase] = useState('');
+  const [vaultShowPass, setVaultShowPass] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
+
+  const generateMasterPassphrase = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]);
+    const generated = `RN-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}`;
+    setVaultPassphrase(generated);
+    setVaultShowPass(true);
+    setVaultError(null);
+    navigator.clipboard?.writeText(generated).catch(() => {});
+    showToast('Clave maestra generada y copiada. ¡Guárdala para usarla en Android!');
+  };
 
   // Browser scanner & importer state (Desktop)
   const [detectedProfiles, setDetectedProfiles] = useState<DetectedBrowserProfile[]>([]);
@@ -681,32 +695,78 @@ export const AccountImportView: React.FC = () => {
               </div>
 
               {!vaultUnlocked && (
-                <form onSubmit={handleVaultSubmit} className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="password"
-                    required
-                    minLength={4}
-                    value={vaultPassphrase}
-                    onChange={(e) => setVaultPassphrase(e.target.value)}
-                    placeholder={
-                      hasCloudVault
-                        ? 'Tu clave maestra de bóveda…'
-                        : 'Nueva clave maestra (la usarás en PC y Android)…'
-                    }
-                    className="flex-1 h-9 px-3 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
-                  />
-                  <button
-                    type="submit"
-                    disabled={vaultBusy}
-                    className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer shrink-0"
-                  >
-                    {vaultBusy
-                      ? 'Derivando clave…'
-                      : hasCloudVault
-                        ? 'Desbloquear bóveda'
-                        : 'Activar bóveda E2EE'}
-                  </button>
-                </form>
+                <div className="space-y-2">
+                  <form onSubmit={handleVaultSubmit} className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 flex items-center">
+                      <input
+                        type={vaultShowPass ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={vaultPassphrase}
+                        onChange={(e) => setVaultPassphrase(e.target.value)}
+                        placeholder={
+                          hasCloudVault
+                            ? 'Tu clave maestra de bóveda…'
+                            : 'Escribe una clave (mín. 6) o pulsa Generar…'
+                        }
+                        className="w-full h-9 pl-3 pr-16 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:border-light-primary dark:focus:border-electric-blue"
+                      />
+                      <div className="absolute right-1.5 flex items-center gap-0.5">
+                        {vaultPassphrase && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(vaultPassphrase).catch(() => {});
+                              showToast('Clave maestra copiada al portapapeles');
+                            }}
+                            title="Copiar clave maestra"
+                            className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setVaultShowPass((v) => !v)}
+                          title={vaultShowPass ? 'Ocultar clave' : 'Mostrar clave'}
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            {vaultShowPass ? 'visibility_off' : 'visibility'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {!hasCloudVault && (
+                      <button
+                        type="button"
+                        onClick={generateMasterPassphrase}
+                        className="h-9 px-3 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue inline-flex items-center justify-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">casino</span>
+                        Generar
+                      </button>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={vaultBusy}
+                      className="h-9 px-4 rounded-lg bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[12px] font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      {vaultBusy
+                        ? 'Derivando clave…'
+                        : hasCloudVault
+                          ? 'Desbloquear bóveda'
+                          : 'Activar bóveda E2EE'}
+                    </button>
+                  </form>
+                  {!hasCloudVault && (
+                    <p className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      Inventa tu propia clave maestra o pulsa <strong>Generar</strong> (se copia automáticamente). La usarás en PC y Android para descifrar tus contraseñas.
+                    </p>
+                  )}
+                </div>
               )}
 
               {vaultError && (

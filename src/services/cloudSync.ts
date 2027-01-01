@@ -16,12 +16,13 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
@@ -333,23 +334,26 @@ export async function pushBookmarksBatchToCloud(uid: string, items: BookmarkItem
   if (!items.length) return;
   const slice = items.slice(0, 120);
   try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'bookmarks'), where('ownerId', '==', uid), limit(250))
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
     const batch = writeBatch(db);
     for (const bm of slice) {
       const id = sanitizeFirestoreId(bm.id, 'bm');
       const ref = doc(db, 'users', uid, 'bookmarks', id);
-      batch.set(
-        ref,
-        {
-          ownerId: uid,
-          title: clampStr(bm.title, 200, 'Favorito'),
-          url: clampStr(bm.url, 2048, 'https://rustnet.browser'),
-          folder: clampStr(bm.folder, 80, 'Favoritos'),
-          icon: clampStr(bm.icon, 64, 'star'),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: false }
-      );
+      const fields = {
+        title: clampStr(bm.title, 200, 'Favorito'),
+        url: clampStr(bm.url, 2048, 'https://rustnet.browser'),
+        folder: clampStr(bm.folder, 80, 'Favoritos'),
+        icon: clampStr(bm.icon, 64, 'star'),
+        updatedAt: serverTimestamp(),
+      };
+      if (existingIds.has(id)) {
+        batch.update(ref, fields);
+      } else {
+        batch.set(ref, { ownerId: uid, ...fields, createdAt: serverTimestamp() });
+      }
     }
     await batch.commit();
   } catch (err) {
@@ -435,24 +439,27 @@ export async function pushHistoryBatchToCloud(uid: string, items: HistoryItem[])
   if (!items.length) return;
   const slice = items.slice(0, 80);
   try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'history'), where('ownerId', '==', uid), limit(250))
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
     const batch = writeBatch(db);
     slice.forEach((item, idx) => {
       const id = sanitizeFirestoreId(item.id, 'hist');
       const ref = doc(db, 'users', uid, 'history', id);
-      batch.set(
-        ref,
-        {
-          ownerId: uid,
-          title: clampStr(item.title, 240, 'Página'),
-          url: clampStr(item.url, 2048, 'https://rustnet.browser'),
-          route: clampStr(item.route, 40, 'web'),
-          time: clampStr(item.time, 20, '00:00'),
-          visitedAtMs: Math.max(0, Date.now() - idx * 1000),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: false }
-      );
+      const fields = {
+        title: clampStr(item.title, 240, 'Página'),
+        url: clampStr(item.url, 2048, 'https://rustnet.browser'),
+        route: clampStr(item.route, 40, 'web'),
+        time: clampStr(item.time, 20, '00:00'),
+        visitedAtMs: Math.max(0, Date.now() - idx * 1000),
+        updatedAt: serverTimestamp(),
+      };
+      if (existingIds.has(id)) {
+        batch.update(ref, fields);
+      } else {
+        batch.set(ref, { ownerId: uid, ...fields, createdAt: serverTimestamp() });
+      }
     });
     await batch.commit();
   } catch (err) {
@@ -477,6 +484,10 @@ export async function pushVaultBatchToCloud(
   if (!entries.length) return;
   const slice = entries.slice(0, 150);
   try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'vault'), where('ownerId', '==', uid), limit(300))
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
     const batch = writeBatch(db);
     for (const entry of slice) {
       const id = sanitizeFirestoreId(entry.id, 'pw');
@@ -487,17 +498,16 @@ export async function pushVaultBatchToCloud(
         sourceBrowser: entry.sourceBrowser,
       });
       const ref = doc(db, 'users', uid, 'vault', id);
-      batch.set(
-        ref,
-        {
-          ownerId: uid,
-          domain: clampStr(entry.domain, 256, 'sitio'),
-          cipherPayload: clampStr(cipherPayload, 4096),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: false }
-      );
+      const fields = {
+        domain: clampStr(entry.domain, 256, 'sitio'),
+        cipherPayload: clampStr(cipherPayload, 4096),
+        updatedAt: serverTimestamp(),
+      };
+      if (existingIds.has(id)) {
+        batch.update(ref, fields);
+      } else {
+        batch.set(ref, { ownerId: uid, ...fields, createdAt: serverTimestamp() });
+      }
     }
     await batch.commit();
   } catch (err) {
@@ -552,7 +562,7 @@ export function subscribeUserCloudCollections(
   }
 ): () => void {
   const unsubBm = onSnapshot(
-    query(collection(db, 'users', uid, 'bookmarks'), limit(150)),
+    query(collection(db, 'users', uid, 'bookmarks'), where('ownerId', '==', uid), limit(150)),
     (snap) => {
       const items: BookmarkItem[] = snap.docs.map((d) => {
         const data = d.data();
@@ -570,7 +580,7 @@ export function subscribeUserCloudCollections(
   );
 
   const unsubRl = onSnapshot(
-    query(collection(db, 'users', uid, 'readingList'), limit(100)),
+    query(collection(db, 'users', uid, 'readingList'), where('ownerId', '==', uid), limit(100)),
     (snap) => {
       const items: ReadingListItem[] = snap.docs.map((d) => {
         const data = d.data();
@@ -589,25 +599,31 @@ export function subscribeUserCloudCollections(
   );
 
   const unsubHist = onSnapshot(
-    query(collection(db, 'users', uid, 'history'), orderBy('visitedAtMs', 'desc'), limit(120)),
+    query(collection(db, 'users', uid, 'history'), where('ownerId', '==', uid), limit(120)),
     (snap) => {
-      const items: HistoryItem[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          time: String(data.time || ''),
-          title: String(data.title || ''),
-          url: String(data.url || ''),
-          route: (String(data.route || 'web') as RouteId),
-        };
-      });
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            visitedAtMs: Number(data.visitedAtMs || 0),
+            item: {
+              id: d.id,
+              time: String(data.time || ''),
+              title: String(data.title || ''),
+              url: String(data.url || ''),
+              route: (String(data.route || 'web') as RouteId),
+            } as HistoryItem,
+          };
+        })
+        .sort((a, b) => b.visitedAtMs - a.visitedAtMs)
+        .map((x) => x.item);
       callbacks.onHistory(items);
     },
     (err) => callbacks.onError?.(err)
   );
 
   const unsubVault = onSnapshot(
-    query(collection(db, 'users', uid, 'vault'), limit(250)),
+    query(collection(db, 'users', uid, 'vault'), where('ownerId', '==', uid), limit(250)),
     (snap) => {
       const docs: RawVaultCloudDoc[] = snap.docs.map((d) => {
         const data = d.data();
@@ -623,7 +639,7 @@ export function subscribeUserCloudCollections(
   );
 
   const unsubDev = onSnapshot(
-    query(collection(db, 'users', uid, 'devices'), limit(20)),
+    query(collection(db, 'users', uid, 'devices'), where('ownerId', '==', uid), limit(20)),
     (snap) => {
       const devices: CloudDeviceInfo[] = snap.docs.map((d) => {
         const data = d.data();
