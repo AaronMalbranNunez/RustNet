@@ -127,19 +127,34 @@ pub fn default_config_path() -> PathBuf {
         .join("rustnet-region.json")
 }
 
-/// Reads persisted region before Tauri creates WebView2 so `--lang` & `--accept-lang` apply on first navigation.
+/// Reads persisted region before Tauri creates WebView2 so `--lang` & `--accept-lang` apply natively on first navigation.
 pub fn read_startup_region_args() -> Option<(String, String)> {
     let path = default_config_path();
     let raw = fs::read_to_string(path).ok()?;
     let cfg: PersistedRegionConfig = serde_json::from_str(&raw).ok()?;
-    if !cfg.mode.is_empty() && cfg.mode != "auto" {
-        let p = profile_for_country(&cfg.mode, None, &cfg.mode, "", "manual");
-        return Some((p.hl, p.accept_language.replace(';', ",")));
-    }
-    if let Some(last) = cfg.last_region {
-        return Some((last.hl, last.accept_language.replace(';', ",")));
-    }
-    None
+    let profile = if !cfg.mode.is_empty() && cfg.mode != "auto" {
+        profile_for_country(&cfg.mode, None, &cfg.mode, "", "manual")
+    } else {
+        cfg.last_region?
+    };
+    let primary_lang = profile
+        .navigator_languages
+        .first()
+        .cloned()
+        .unwrap_or_else(|| profile.hl.clone());
+    // Chromium --accept-lang expects comma-separated BCP-47 tags WITHOUT `;q=` weights.
+    let accept_langs: Vec<String> = profile
+        .navigator_languages
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && !s.contains('=') && !s.contains(';'))
+        .collect();
+    let accept = if accept_langs.is_empty() {
+        primary_lang.clone()
+    } else {
+        accept_langs.join(",")
+    };
+    Some((primary_lang, accept))
 }
 
 impl RegionState {
@@ -337,7 +352,6 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect();
         let mut has_hl = false;
-        let mut has_gl = false;
         for (k, v) in pairs.iter_mut() {
             if k == "hl" {
                 has_hl = true;
@@ -346,8 +360,6 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
                     *v = region.hl.clone();
                     changed = true;
                 }
-            } else if k == "gl" {
-                has_gl = true;
             }
         }
         if force_mail_hl
@@ -358,18 +370,6 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
         {
             pairs.push(("hl".to_string(), region.hl.clone()));
             changed = true;
-        }
-        if (updated_host.starts_with("www.google.") || updated_host == "google.com")
-            && parsed.path().starts_with("/search")
-        {
-            if !has_hl {
-                pairs.push(("hl".to_string(), region.hl.clone()));
-                changed = true;
-            }
-            if !has_gl {
-                pairs.push(("gl".to_string(), region.gl.clone()));
-                changed = true;
-            }
         }
         if changed {
             parsed.query_pairs_mut().clear().extend_pairs(pairs);
@@ -384,21 +384,15 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
 }
 
 pub fn build_region_init_js(region: &NetworkRegionState) -> String {
-    let langs_json = serde_json::to_string(&region.navigator_languages).unwrap_or_else(|_| "[\"es-419\",\"es\",\"en\"]".to_string());
-    let primary = region.navigator_languages.first().cloned().unwrap_or_else(|| region.hl.clone());
-    let primary_json = serde_json::to_string(&primary).unwrap_or_else(|_| "\"es-419\"".to_string());
     let hl_json = serde_json::to_string(&region.hl).unwrap_or_else(|_| "\"es-419\"".to_string());
     let domain_json = serde_json::to_string(&region.google_domain).unwrap_or_else(|_| "\"www.google.com\"".to_string());
     let cc_json = serde_json::to_string(&region.country_code).unwrap_or_else(|_| "\"AR\"".to_string());
 
+    // Keep native Navigator.prototype.language(s) untouched (WebView2 uses --lang / --accept-lang natively)
+    // so Google BotGuard / reCAPTCHA does not flag tampered prototype getters.
     format!(
         r#"(() => {{
   try {{
-    const langs = Object.freeze({langs_json});
-    const lang = {primary_json};
-    Object.defineProperty(Navigator.prototype, 'language', {{ get: () => lang, configurable: true }});
-    Object.defineProperty(Navigator.prototype, 'languages', {{ get: () => langs, configurable: true }});
-    // Rewrite google.ru / ?hl=ru client-side immediately if any redirect hits Russian locale
     const h = (location.hostname || '').toLowerCase();
     const cc = {cc_json};
     if (cc !== 'RU') {{

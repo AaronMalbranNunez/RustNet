@@ -14,6 +14,7 @@ import { detectKnownSites, extractYouTubeVideoId, normalizeExternalUrl } from '.
 import { getDesktopBridge, isDesktopBrowser, type VideoDownloadQuality } from '../utils/desktopBridge';
 import { checkLocalOverflow, installLocalAuditCollectors, runLocalPageAudit } from '../utils/auditRunner';
 import { evaluateSiteSafety, type SiteSafetyResult } from '../utils/siteSafety';
+import { matchPasswordsForUrl } from '../utils/passwordMatch';
 import { applyDarkPaletteToRoot, DARK_PALETTES, getDarkPalette, type DarkPaletteId } from '../utils/darkPalettes';
 import { getClickOrigin, runThemeRevealTransition, type ThemeTransitionOrigin } from '../utils/themeTransition';
 import {
@@ -1240,6 +1241,25 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const tRef = React.useRef(t);
   tRef.current = t;
+
+  // Push only matching credentials for the active tab's domain (never the full vault)
+  // so dynamically opened SPA login modals (e.g. Kick.com) show a 1-click autofill prompt.
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.injectAutofillSuggestions) return;
+    if (activeTab.route !== 'web' || activeTab.webLoading) return;
+    const currentUrl = activeTab.webUrl || activeTab.url || '';
+    if (!/^https?:\/\//i.test(currentUrl)) return;
+    const matches = matchPasswordsForUrl(currentUrl, vaultPasswords).slice(0, 8).map((entry) => ({
+      username: entry.username,
+      secret: entry.secret,
+      domain: entry.domain,
+    }));
+    const timer = window.setTimeout(() => {
+      bridge.injectAutofillSuggestions?.(activeTab.id, matches).catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [activeTab.id, activeTab.route, activeTab.webUrl, activeTab.url, activeTab.webLoading, vaultPasswords]);
 
   // Listen for real Chromium tab navigation, blocked trackers, popups, and downloads
   useEffect(() => {

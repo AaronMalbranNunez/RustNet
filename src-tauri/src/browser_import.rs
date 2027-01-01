@@ -628,7 +628,7 @@ pub fn import_browser_data(options: ImportOptions) -> Value {
             let master_key = get_chromium_master_key(&user_data_dir);
             if let Some(rows) = with_sqlite_snapshot(&profile_dir.join("Login Data"), |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT origin_url, action_url, username_value, password_value FROM logins WHERE blacklisted_by_user = 0 LIMIT 300",
+                    "SELECT origin_url, action_url, username_value, password_value FROM logins WHERE blacklisted_by_user = 0 LIMIT 1000",
                 )?;
                 let iter = stmt.query_map([], |row| {
                     Ok((
@@ -649,10 +649,19 @@ pub fn import_browser_data(options: ImportOptions) -> Value {
                     if raw_url.is_empty() {
                         continue;
                     }
-                    let domain = Url::parse(raw_url)
-                        .ok()
-                        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
-                        .unwrap_or_else(|| raw_url.to_string());
+                    let domain = if let Some(after_at) = raw_url.strip_prefix("android://").and_then(|s| s.split_once('@')).map(|(_, r)| r) {
+                        let pkg = after_at.split('/').next().unwrap_or("");
+                        let meaningful = pkg
+                            .split('.')
+                            .map(|p| p.to_lowercase())
+                            .find(|p| p.len() >= 2 && !matches!(p.as_str(), "com" | "org" | "net" | "io" | "tv" | "app" | "android" | "mobile" | "client" | "prod" | "www"));
+                        meaningful.map(|m| format!("{}.com", m)).unwrap_or_else(|| pkg.to_string())
+                    } else {
+                        Url::parse(raw_url)
+                            .ok()
+                            .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+                            .unwrap_or_else(|| raw_url.to_string())
+                    };
 
                     match decrypt_chromium_password(&blob, master_key.as_deref()) {
                         DecryptResult::Ok(secret) if !secret.is_empty() => {

@@ -205,6 +205,10 @@ export interface RustNetDesktopBridge {
     username: string,
     password: string
   ) => Promise<{ ok: boolean; filledUser?: boolean; filledPass?: boolean; error?: string }>;
+  injectAutofillSuggestions?: (
+    tabId: string,
+    entries: Array<{ username: string; secret: string; domain: string }>
+  ) => Promise<void>;
   setRegionConfig?: (cfg: {
     countryCode: string;
     hl: string;

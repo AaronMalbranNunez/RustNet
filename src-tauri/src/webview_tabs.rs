@@ -202,10 +202,8 @@ fn build_tab_init_script(app: &AppHandle, shields_enabled: bool) -> String {
     format!(
         r#"{region_js}
 (() => {{
-  try {{
-    // Hide WebDriver automation flag while keeping authentic WebView2 Edge UA & Client Hints
-    Object.defineProperty(Navigator.prototype, 'webdriver', {{ get: () => false, configurable: true }});
-  }} catch (e) {{}}
+  // Native WebView2 already sets navigator.webdriver = false via --disable-blink-features=AutomationControlled;
+  // do NOT override Navigator.prototype.webdriver in JS or Google BotGuard flags it as tampered.
 
   // Chunked CSP-proof result return bridge via document.title (intercepted & stripped by Rust)
   window.__rnReturn = (reqId, payloadObj) => {{
@@ -226,7 +224,8 @@ fn build_tab_init_script(app: &AppHandle, shields_enabled: bool) -> String {
   window.__rustnetSafetyEnabled = {safety_enabled};
   const hostNow = (location.hostname || '').toLowerCase();
   const isYT = hostNow === 'youtube.com' || hostNow.endsWith('.youtube.com') || hostNow.endsWith('.youtube-nocookie.com');
-  window.__rustnetAdCssText = {global_css_json} + (isYT ? ('\n' + {yt_css_json}) : '');
+  const isGoogleCore = hostNow === 'google.com' || /^www\.google\.[a-z.]+$/.test(hostNow) || /^accounts\.google\.[a-z.]+$/.test(hostNow) || hostNow === 'mail.google.com' || hostNow === 'recaptcha.net' || hostNow.endsWith('.recaptcha.net') || hostNow === 'gstatic.com' || hostNow.endsWith('.gstatic.com');
+  window.__rustnetAdCssText = isGoogleCore ? '' : ({global_css_json} + (isYT ? ('\n' + {yt_css_json}) : ''));
 
   // Subresource Adblock Interceptor (fetch, XHR, sendBeacon)
   const AD_DOMAINS = new Set({domains_json});
@@ -267,44 +266,46 @@ fn build_tab_init_script(app: &AppHandle, shields_enabled: bool) -> String {
     }} catch {{}}
   }};
 
-  try {{
-    const origFetch = window.fetch;
-    if (typeof origFetch === 'function') {{
-      window.fetch = function (input, init) {{
-        const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-        if (shouldBlockSub(u)) {{
-          notifyBlocked();
-          return Promise.resolve(new Response('', {{ status: 204, statusText: 'Blocked by RustNet Shields' }}));
-        }}
-        return origFetch.call(this, input, init);
-      }};
-    }}
-  }} catch (e) {{}}
-
-  try {{
-    const origOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (method, url) {{
-      if (shouldBlockSub(url)) {{
-        notifyBlocked();
-        this.__rnBlocked = true;
-        return origOpen.call(this, method, 'data:text/plain;charset=utf-8,', false);
+  if (!isGoogleCore) {{
+    try {{
+      const origFetch = window.fetch;
+      if (typeof origFetch === 'function') {{
+        window.fetch = function (input, init) {{
+          const u = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+          if (shouldBlockSub(u)) {{
+            notifyBlocked();
+            return Promise.resolve(new Response('', {{ status: 204, statusText: 'Blocked by RustNet Shields' }}));
+          }}
+          return origFetch.call(this, input, init);
+        }};
       }}
-      return origOpen.apply(this, arguments);
-    }};
-  }} catch (e) {{}}
+    }} catch (e) {{}}
 
-  try {{
-    if (typeof navigator.sendBeacon === 'function') {{
-      const origBeacon = navigator.sendBeacon.bind(navigator);
-      navigator.sendBeacon = function (url, data) {{
+    try {{
+      const origOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url) {{
         if (shouldBlockSub(url)) {{
           notifyBlocked();
-          return true;
+          this.__rnBlocked = true;
+          return origOpen.call(this, method, 'data:text/plain;charset=utf-8,', false);
         }}
-        return origBeacon(url, data);
+        return origOpen.apply(this, arguments);
       }};
-    }}
-  }} catch (e) {{}}
+    }} catch (e) {{}}
+
+    try {{
+      if (typeof navigator.sendBeacon === 'function') {{
+        const origBeacon = navigator.sendBeacon.bind(navigator);
+        navigator.sendBeacon = function (url, data) {{
+          if (shouldBlockSub(url)) {{
+            notifyBlocked();
+            return true;
+          }}
+          return origBeacon(url, data);
+        }};
+      }}
+    }} catch (e) {{}}
+  }}
 }})();
 {AUDIT_BOOTSTRAP_JS}
 {CONTENT_SHIELD_JS}
@@ -620,7 +621,7 @@ pub async fn open_or_navigate_tab(
             0
         };
         if !is_started {
-            let _ = wv.eval("if(window.__rustnetShieldsEnabled&&document.documentElement&&!document.getElementById('rustnet-ad-css')){const s=document.createElement('style');s.id='rustnet-ad-css';s.textContent=window.__rustnetAdCssText||'';(document.head||document.documentElement).appendChild(s);}");
+            let _ = wv.eval("if(window.__rustnetShieldsEnabled&&window.__rustnetAdCssText&&document.documentElement&&!document.getElementById('rustnet-ad-css')){const s=document.createElement('style');s.id='rustnet-ad-css';s.textContent=window.__rustnetAdCssText;(document.head||document.documentElement).appendChild(s);}");
         }
         let _ = app_load.emit(
             "rustnet:tab-updated",

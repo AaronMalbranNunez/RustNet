@@ -1,6 +1,16 @@
 import type { BookmarkItem, PasswordEntry } from '../types/rustnet';
 
-function parseCsvRows(text: string): string[][] {
+function detectDelimiter(text: string): string {
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const commas = (firstLine.match(/,/g) || []).length;
+  const semis = (firstLine.match(/;/g) || []).length;
+  const tabs = (firstLine.match(/\t/g) || []).length;
+  if (semis > commas && semis >= tabs) return ';';
+  if (tabs > commas && tabs > semis) return '\t';
+  return ',';
+}
+
+function parseCsvRows(text: string, delimiter: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -24,7 +34,7 @@ function parseCsvRows(text: string): string[][] {
 
     if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(cell);
       cell = '';
     } else if (ch === '\r' && next === '\n') {
@@ -50,15 +60,45 @@ function parseCsvRows(text: string): string[][] {
   return rows;
 }
 
+function normalizeImportedDomain(rawUrl: string, rawName: string): string {
+  const trimmed = rawUrl.trim();
+  const androidMatch = trimmed.match(/^android:\/\/[^@]*@([a-z0-9._-]+)/i);
+  if (androidMatch?.[1]) {
+    if (rawName && rawName.includes('.')) return rawName.toLowerCase().replace(/^www\./, '');
+    const parts = androidMatch[1].toLowerCase().split('.').filter(Boolean);
+    const ignore = new Set(['com', 'org', 'net', 'io', 'tv', 'app', 'android', 'mobile', 'client', 'prod', 'www']);
+    const meaningful = parts.filter((p) => !ignore.has(p) && p.length >= 2);
+    if (meaningful.length > 0) return `${meaningful[0]}.com`;
+    return rawName || androidMatch[1];
+  }
+  if (trimmed) {
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+      if (parsed.hostname) return parsed.hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+      // fall through
+    }
+  }
+  return rawName || trimmed || 'sitio';
+}
+
 export function parsePasswordsCsv(csvText: string, sourceLabel = 'CSV'): PasswordEntry[] {
-  const rows = parseCsvRows(csvText.replace(/^\uFEFF/, ''));
+  const cleanText = csvText.replace(/^\uFEFF/, '');
+  const delimiter = detectDelimiter(cleanText);
+  const rows = parseCsvRows(cleanText, delimiter);
   if (rows.length < 2) return [];
 
   const header = rows[0].map((h) => h.trim().toLowerCase());
-  const urlIdx = header.findIndex((h) => h === 'url' || h === 'origin' || h === 'website' || h === 'login_uri');
-  const nameIdx = header.findIndex((h) => h === 'name' || h === 'title');
-  const userIdx = header.findIndex((h) => h === 'username' || h === 'user' || h === 'login_username' || h === 'email');
-  const passIdx = header.findIndex((h) => h === 'password' || h === 'pass' || h === 'login_password' || h === 'secret');
+  const urlIdx = header.findIndex((h) =>
+    ['url', 'origin', 'website', 'login_uri', 'sitio', 'dominio', 'dirección', 'direccion', 'página', 'pagina'].includes(h)
+  );
+  const nameIdx = header.findIndex((h) => ['name', 'title', 'nombre', 'título', 'titulo'].includes(h));
+  const userIdx = header.findIndex((h) =>
+    ['username', 'user', 'login_username', 'email', 'usuario', 'correo', 'nombre de usuario'].includes(h)
+  );
+  const passIdx = header.findIndex((h) =>
+    ['password', 'pass', 'login_password', 'secret', 'contraseña', 'contrasena', 'clave'].includes(h)
+  );
 
   if (passIdx === -1) return [];
 
@@ -67,16 +107,9 @@ export function parsePasswordsCsv(csvText: string, sourceLabel = 'CSV'): Passwor
     const r = rows[i];
     const secret = String(r[passIdx] || '');
     if (!secret) continue;
-    const rawUrl = String((urlIdx >= 0 ? r[urlIdx] : '') || (nameIdx >= 0 ? r[nameIdx] : '') || '').trim();
+    const rawUrl = String((urlIdx >= 0 ? r[urlIdx] : '') || '').trim();
     const rawName = String(nameIdx >= 0 ? r[nameIdx] || '' : '').trim();
-    let domain = rawName || rawUrl || 'sitio';
-    if (rawUrl) {
-      try {
-        domain = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`).hostname.replace(/^www\./, '');
-      } catch {
-        domain = rawName || rawUrl;
-      }
-    }
+    const domain = normalizeImportedDomain(rawUrl, rawName);
     const username = String(userIdx >= 0 ? r[userIdx] || '' : '').trim() || '(sin usuario)';
     entries.push({
       id: `csv_${Date.now().toString(36)}_${i}`,

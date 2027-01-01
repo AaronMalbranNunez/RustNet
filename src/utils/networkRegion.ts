@@ -265,10 +265,6 @@ export function normalizeUrlForRegion(rawUrl: string, region: CountryRegionProfi
       if ((updatedHost === 'mail.google.com' || updatedHost === 'gmail.com' || updatedHost === 'www.gmail.com') && !u.searchParams.get('hl')) {
         u.searchParams.set('hl', region.hl);
       }
-      if ((updatedHost.startsWith('www.google.') || updatedHost === 'google.com') && u.pathname.startsWith('/search')) {
-        if (!u.searchParams.get('hl')) u.searchParams.set('hl', region.hl);
-        if (!u.searchParams.get('gl')) u.searchParams.set('gl', region.gl);
-      }
     }
     return u.toString();
   } catch {
@@ -279,5 +275,5 @@ export function normalizeUrlForRegion(rawUrl: string, region: CountryRegionProfi
 export function buildGoogleSearchUrl(query: string, region: CountryRegionProfile): string {
   const q = encodeURIComponent(query.trim());
   const domain = region.googleDomain || 'www.google.com';
-  return `https://${domain}/search?q=${q}&hl=${encodeURIComponent(region.hl)}&gl=${encodeURIComponent(region.gl)}`;
+  return `https://${domain}/search?q=${q}`;
 }

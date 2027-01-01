@@ -755,39 +755,80 @@ async fn autofill_credentials(
     if (!el) return false;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return false;
-    const st = window.getComputedStyle(el);
+    const st = el.ownerDocument.defaultView.getComputedStyle(el);
     return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+  }};
+  const collectInputs = (root, out, depth) => {{
+    if (!root || depth > 4) return;
+    try {{
+      root.querySelectorAll('input').forEach((el) => out.push(el));
+      root.querySelectorAll('*').forEach((el) => {{
+        if (el.shadowRoot) collectInputs(el.shadowRoot, out, depth + 1);
+      }});
+      root.querySelectorAll('iframe').forEach((fr) => {{
+        try {{
+          if (fr.contentDocument) collectInputs(fr.contentDocument, out, depth + 1);
+        }} catch {{}}
+      }});
+    }} catch {{}}
   }};
   const setNativeValue = (el, val) => {{
     try {{
+      const win = el.ownerDocument.defaultView || window;
       el.focus();
-      const proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+      const prev = el.value;
+      const proto = win.HTMLInputElement && win.HTMLInputElement.prototype;
       const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
       if (desc && desc.set) desc.set.call(el, val);
       else el.value = val;
+      if (el._valueTracker) el._valueTracker.setValue(prev);
       el.dispatchEvent(new Event('input', {{ bubbles: true }}));
       el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+      el.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, key: 'Enter' }}));
+      el.dispatchEvent(new Event('blur', {{ bubbles: true }}));
       return true;
     }} catch {{ return false; }}
   }};
-  let filledUser = false;
+  const isUserCandidate = (el) => {{
+    if (!el || el.disabled || el.readOnly) return false;
+    const t = (el.type || 'text').toLowerCase();
+    if (!['text', 'email', 'tel'].includes(t)) return false;
+    const sig = [
+      el.getAttribute('autocomplete') || '',
+      el.name || '',
+      el.id || '',
+      el.placeholder || '',
+      el.getAttribute('aria-label') || '',
+    ].join(' ').toLowerCase();
+    if (/(search|buscar|filter|filtro|coupon|cup[oó]n|code|c[oó]digo|otp|2fa)/.test(sig)) return false;
+    return t === 'email' || /(user|email|mail|correo|login|account|cuenta|identifier|nick|alias|usuario)/.test(sig) || t === 'text';
+  }};
+  const all = [];
+  collectInputs(document, all, 0);
+  const visible = all.filter(isVisible);
+  const passEl = visible.find((el) => (el.type || '').toLowerCase() === 'password') || null;
   let filledPass = false;
-  const passInputs = Array.from(document.querySelectorAll('input[type="password"]')).filter(isVisible);
-  const passEl = passInputs[0] || null;
+  let filledUser = false;
   if (passEl && pVal) {{
     filledPass = setNativeValue(passEl, pVal);
   }}
-  const candidates = Array.from(document.querySelectorAll(
-    'input[type="email"], input[autocomplete*="username" i], input[autocomplete="email" i], input[name*="email" i], input[name*="user" i], input[name*="login" i], input[id*="email" i], input[id*="user" i], input[type="text"]'
-  )).filter(isVisible);
+  const candidates = visible.filter((el) => el !== passEl && isUserCandidate(el));
   let userEl = null;
   if (passEl) {{
     const form = passEl.closest('form');
     const inForm = form ? candidates.filter((c) => form.contains(c)) : [];
     const pool = inForm.length > 0 ? inForm : candidates;
-    userEl = pool.find((c) => (c.compareDocumentPosition(passEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) || pool[0] || null;
+    userEl = pool.find((c) => (c.getAttribute('autocomplete') || '').toLowerCase().includes('username') || (c.type || '').toLowerCase() === 'email')
+      || pool.find((c) => {{
+        try {{ return (c.compareDocumentPosition(passEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; }} catch {{ return false; }}
+      }})
+      || pool[0]
+      || null;
   }} else {{
-    userEl = candidates[0] || null;
+    userEl = candidates.find((c) => {{
+      const s = ((c.getAttribute('autocomplete') || '') + ' ' + (c.name || '') + ' ' + (c.placeholder || '')).toLowerCase();
+      return /(email|mail|correo|user|usuario|login|identifier)/.test(s);
+    }}) || candidates[0] || null;
   }}
   if (userEl && uVal && uVal !== '(sin usuario)') {{
     filledUser = setNativeValue(userEl, uVal);
@@ -796,6 +837,169 @@ async fn autofill_credentials(
 }})()"#
     );
     eval_with_result(&app, &tab_id, &js, 3500).await
+}
+
+#[tauri::command]
+async fn inject_autofill_suggestions(
+    app: AppHandle,
+    tab_id: String,
+    entries: Vec<Value>,
+) -> Value {
+    let label = TabsState::label_for(&tab_id);
+    let wv = match app.get_webview(&label) {
+        Some(w) => w,
+        None => return json!({ "ok": false }),
+    };
+
+    let entries_json = serde_json::to_string(&entries.into_iter().take(8).collect::<Vec<_>>())
+        .unwrap_or_else(|_| "[]".to_string());
+
+    let js = format!(
+        r#"(() => {{
+  const host = (location.hostname || '').toLowerCase();
+  const isGoogleSearch = host === 'google.com' || /^www\.google\.[a-z.]+$/.test(host) || host === 'recaptcha.net' || host.endsWith('.recaptcha.net') || host === 'gstatic.com' || host.endsWith('.gstatic.com');
+  if (isGoogleSearch) return;
+  const BAR_ID = 'rustnet-autofill-bar';
+  const list = {entries_json};
+  window.__rnAutofillEntries = Array.isArray(list) ? list : [];
+  window.__rnAutofillHost = host;
+  const oldBar = document.getElementById(BAR_ID);
+  if (!window.__rnAutofillEntries.length) {{
+    if (oldBar) oldBar.remove();
+    return;
+  }}
+  const isVisible = (el) => {{
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const st = window.getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0';
+  }};
+  const collectInputs = (root, out, depth) => {{
+    if (!root || depth > 4) return;
+    try {{
+      root.querySelectorAll('input').forEach((el) => out.push(el));
+      root.querySelectorAll('*').forEach((el) => {{
+        if (el.shadowRoot) collectInputs(el.shadowRoot, out, depth + 1);
+      }});
+    }} catch {{}}
+  }};
+  const setNativeValue = (el, val) => {{
+    try {{
+      el.focus();
+      const prev = el.value;
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      if (desc && desc.set) desc.set.call(el, val);
+      else el.value = val;
+      if (el._valueTracker) el._valueTracker.setValue(prev);
+      el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+      el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+      el.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, key: 'a' }}));
+      el.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+      return true;
+    }} catch {{ return false; }}
+  }};
+  const fillWith = (entry) => {{
+    const all = [];
+    collectInputs(document, all, 0);
+    const vis = all.filter(isVisible);
+    const passEl = vis.find((el) => (el.type || '').toLowerCase() === 'password') || null;
+    if (passEl && entry.secret) setNativeValue(passEl, String(entry.secret));
+    const userCands = vis.filter((el) => {{
+      if (el === passEl || el.disabled || el.readOnly) return false;
+      const t = (el.type || 'text').toLowerCase();
+      if (!['text', 'email', 'tel'].includes(t)) return false;
+      const sig = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + (el.getAttribute('autocomplete') || '')).toLowerCase();
+      return !/(search|buscar|filter|filtro|otp|2fa|c[oó]digo|code)/.test(sig);
+    }});
+    let userEl = null;
+    if (passEl) {{
+      const form = passEl.closest('form');
+      const pool = form ? userCands.filter((c) => form.contains(c)) : userCands;
+      const searchPool = pool.length ? pool : userCands;
+      userEl = searchPool.find((c) => (c.type || '').toLowerCase() === 'email' || (c.getAttribute('autocomplete') || '').toLowerCase().includes('username'))
+        || searchPool.find((c) => {{ try {{ return (c.compareDocumentPosition(passEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; }} catch {{ return false; }} }})
+        || searchPool[0] || null;
+    }} else {{
+      userEl = userCands[0] || null;
+    }}
+    if (userEl && entry.username && entry.username !== '(sin usuario)') {{
+      setNativeValue(userEl, String(entry.username));
+    }}
+    const bar = document.getElementById(BAR_ID);
+    if (bar) bar.remove();
+  }};
+  const renderBar = () => {{
+    if (window.__rnAutofillHost !== (location.hostname || '').toLowerCase()) {{
+      const b = document.getElementById(BAR_ID);
+      if (b) b.remove();
+      return;
+    }}
+    const items = window.__rnAutofillEntries || [];
+    if (!items.length || window.__rnAutofillDismissedFor === location.href) return;
+    const all = [];
+    collectInputs(document, all, 0);
+    const hasPass = all.some((el) => (el.type || '').toLowerCase() === 'password' && isVisible(el));
+    if (!hasPass) {{
+      const b = document.getElementById(BAR_ID);
+      if (b) b.remove();
+      return;
+    }}
+    if (document.getElementById(BAR_ID)) return;
+    const bar = document.createElement('div');
+    bar.id = BAR_ID;
+    bar.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;max-width:300px;background:#111827;color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:10px 12px;box-shadow:0 16px 40px rgba(0,0,0,0.45);font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;';
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;';
+    const title = document.createElement('span');
+    title.textContent = 'Claves guardadas · RustNet';
+    title.style.cssText = 'font-weight:700;font-size:12px;color:#38bdf8;';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '×';
+    closeBtn.style.cssText = 'background:transparent;border:0;color:#94a3b8;font-size:16px;line-height:1;cursor:pointer;padding:0 2px;';
+    closeBtn.onclick = () => {{ window.__rnAutofillDismissedFor = location.href; bar.remove(); }};
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+    bar.appendChild(head);
+    items.slice(0, 4).forEach((entry) => {{
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;background:#1e293b;border:1px solid #334155;border-radius:8px;padding:7px 9px;margin-top:5px;color:#f8fafc;cursor:pointer;';
+      const meta = document.createElement('div');
+      meta.style.cssText = 'min-width:0;flex:1;';
+      const u = document.createElement('div');
+      u.textContent = String(entry.username || '(sin usuario)');
+      u.style.cssText = 'font-weight:600;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      const d = document.createElement('div');
+      d.textContent = String(entry.domain || host);
+      d.style.cssText = 'font-size:10.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      meta.appendChild(u);
+      meta.appendChild(d);
+      const act = document.createElement('span');
+      act.textContent = 'Rellenar';
+      act.style.cssText = 'font-size:11px;font-weight:700;color:#0f172a;background:#38bdf8;border-radius:6px;padding:3px 8px;flex-shrink:0;';
+      row.appendChild(meta);
+      row.appendChild(act);
+      row.onclick = () => fillWith(entry);
+      bar.appendChild(row);
+    }});
+    document.documentElement.appendChild(bar);
+  }};
+  if (!window.__rnAutofillWatcherStarted) {{
+    window.__rnAutofillWatcherStarted = true;
+    const obs = new MutationObserver(() => {{
+      if (window.__rnAutofillTimer) return;
+      window.__rnAutofillTimer = setTimeout(() => {{ window.__rnAutofillTimer = 0; renderBar(); }}, 250);
+    }});
+    if (document.documentElement) obs.observe(document.documentElement, {{ childList: true, subtree: true }});
+    document.addEventListener('focusin', () => setTimeout(renderBar, 120), true);
+  }}
+  renderBar();
+}})()"#
+    );
+    let _ = wv.eval(&js);
+    json!({ "ok": true })
 }
 
 pub fn run() {
@@ -879,6 +1083,7 @@ pub fn run() {
             get_bootstrap_prefs,
             google_oauth_desktop,
             autofill_credentials,
+            inject_autofill_suggestions,
         ])
         .setup(move |app| {
             let main_win = WindowBuilder::new(app, "main")

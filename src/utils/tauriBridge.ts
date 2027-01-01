@@ -143,6 +143,9 @@ export function installTauriBridge(): void {
     googleOAuthDesktop: (firebaseConfig) => invoke('google_oauth_desktop', { firebaseConfig }),
     autofillCredentials: (tabId, username, password) =>
       invoke('autofill_credentials', { tabId, username, password }),
+    injectAutofillSuggestions: async (tabId, entries) => {
+      await invoke('inject_autofill_suggestions', { tabId, entries }).catch(() => {});
+    },
     downloadAction: (id, action) => {
       invoke('download_action', { id, action }).catch(() => {});
     },

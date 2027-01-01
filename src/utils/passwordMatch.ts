@@ -20,6 +20,16 @@ const SECOND_LEVEL_TLDS = new Set([
 export function extractHostname(raw: string | undefined | null): string {
   const value = String(raw || '').trim();
   if (!value) return '';
+  // Support Chrome/Edge exported android://hash@com.kick.mobile/ URLs
+  const androidMatch = value.match(/^android:\/\/[^@]*@([a-z0-9._-]+)/i);
+  if (androidMatch?.[1]) {
+    const pkgParts = androidMatch[1].toLowerCase().split('.').filter(Boolean);
+    const ignore = new Set(['com', 'org', 'net', 'io', 'tv', 'app', 'android', 'mobile', 'client', 'prod', 'www']);
+    const meaningful = pkgParts.filter((p) => !ignore.has(p) && p.length >= 2);
+    if (meaningful.length > 0) {
+      return `${meaningful[0]}.com`;
+    }
+  }
   try {
     const withProto = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     const u = new URL(withProto);
@@ -50,10 +60,25 @@ export function getRootDomain(hostname: string): string {
   return lastTwo;
 }
 
+function getBrandLabel(hostnameOrRaw: string): string {
+  const host = extractHostname(hostnameOrRaw);
+  const root = host ? getRootDomain(host) : '';
+  const base = (root || hostnameOrRaw.toLowerCase().trim()).split('.')[0] || '';
+  return base.replace(/[^a-z0-9-]/g, '');
+}
+
+function normalizeAliasRoot(root: string): string {
+  if (root === 'twitter.com' || root === 'x.com') return 'x.com';
+  if (root === 'gmail.com') return 'google.com';
+  return root;
+}
+
 export function matchPasswordsForUrl(url: string | undefined | null, entries: PasswordEntry[]): PasswordEntry[] {
   const currentHost = extractHostname(url);
   if (!currentHost || !entries.length) return [];
   const currentRoot = getRootDomain(currentHost);
+  const currentAlias = normalizeAliasRoot(currentRoot);
+  const currentBrand = getBrandLabel(currentHost);
 
   const scored: Array<{ entry: PasswordEntry; score: number }> = [];
 
@@ -61,22 +86,31 @@ export function matchPasswordsForUrl(url: string | undefined | null, entries: Pa
     const entryHost = extractHostname(entry.domain);
     const entryRaw = (entry.domain || '').toLowerCase().trim();
     const entryRoot = entryHost ? getRootDomain(entryHost) : '';
+    const entryAlias = entryRoot ? normalizeAliasRoot(entryRoot) : '';
+    const entryBrand = getBrandLabel(entryRaw);
 
     let score = 0;
     if (entryHost && entryHost === currentHost) {
       score = 100;
     } else if (entryHost && (currentHost.endsWith(`.${entryHost}`) || entryHost.endsWith(`.${currentHost}`))) {
-      score = 80;
+      score = 85;
     } else if (entryRoot && currentRoot && entryRoot === currentRoot) {
-      score = 60;
-    } else if (entryRaw && entryRaw.length >= 4 && currentHost.includes(entryRaw.replace(/\.com$|\.net$|\.org$/i, ''))) {
-      // Handle entries like "gmail" vs "mail.google.com" or partial labels
-      score = 30;
+      score = 75;
+    } else if (entryAlias && currentAlias && entryAlias === currentAlias) {
+      score = 65;
     } else if (
-      (currentRoot === 'google.com' && entryRaw.includes('gmail')) ||
-      (currentRoot === 'gmail.com' && entryRoot === 'google.com')
+      entryBrand.length >= 3 &&
+      currentBrand.length >= 3 &&
+      entryBrand === currentBrand
     ) {
-      score = 55;
+      // Matches android://...@com.kick.mobile/, "Kick", "kick.tv", "id.kick.com"
+      score = 50;
+    } else if (
+      entryRaw.length >= 4 &&
+      !entryRaw.includes(' ') &&
+      currentHost.includes(entryRaw.replace(/\.(com|net|org|tv|io|gg|ar|es|mx)$/i, ''))
+    ) {
+      score = 30;
     }
 
     if (score > 0) {
