@@ -200,16 +200,105 @@ fn installer_close(app: AppHandle) {
     }
 }
 
+fn app_data_dir() -> PathBuf {
+    dirs::data_local_dir()
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(APP_IDENTIFIER)
+}
+
+#[cfg(target_os = "windows")]
+fn kill_running_rustnet() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("taskkill.exe")
+        .args(["/IM", "rustnet-browser.exe", "/F", "/T"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+}
+
+#[cfg(not(target_os = "windows"))]
+fn kill_running_rustnet() {}
+
+fn is_dedicated_rustnet_dir(path: &Path) -> bool {
+    if path.components().count() < 3 {
+        return false;
+    }
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_ascii_lowercase().contains("rustnet"))
+        .unwrap_or(false)
+}
+
+fn clean_previous_install(target_dir: &Path) -> Result<(), String> {
+    if target_dir.exists() {
+        if is_dedicated_rustnet_dir(target_dir) {
+            for attempt in 0..4 {
+                if std::fs::remove_dir_all(target_dir).is_ok() || !target_dir.exists() {
+                    break;
+                }
+                if attempt < 3 {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+        }
+        if target_dir.exists() {
+            let _ = std::fs::remove_file(target_dir.join("rustnet-browser.exe"));
+            let _ = std::fs::remove_file(target_dir.join("uninstall.bat"));
+            let _ = std::fs::remove_dir_all(target_dir.join("rustnet-browser.exe.WebView2"));
+        }
+    }
+    std::fs::create_dir_all(target_dir)
+        .map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+    Ok(())
+}
+
+fn clear_webview_caches(wipe_user_data: bool) {
+    let data_dir = app_data_dir();
+    if !data_dir.exists() {
+        return;
+    }
+    if wipe_user_data {
+        for attempt in 0..4 {
+            if std::fs::remove_dir_all(&data_dir).is_ok() || !data_dir.exists() {
+                break;
+            }
+            if attempt < 3 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
+        return;
+    }
+
+    // Preserve user data (Local Storage, Cookies, IndexedDB, vault, bookmarks) while
+    // purging stale WebView2 HTTP/Service Worker caches so updated UI always loads fresh.
+    let eb_dir = data_dir.join("EBWebView");
+    let default_profile = eb_dir.join("Default");
+    let cache_dirs = [
+        default_profile.join("Service Worker"),
+        default_profile.join("Cache"),
+        default_profile.join("Code Cache"),
+        default_profile.join("GPUCache"),
+        default_profile.join("DawnCache"),
+        default_profile.join("DawnGraphiteCache"),
+        default_profile.join("DawnWebGPUCache"),
+        eb_dir.join("GrShaderCache"),
+        eb_dir.join("ShaderCache"),
+    ];
+    for dir in cache_dirs {
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 fn write_bootstrap_prefs(
     install_dir: &Path,
     lang: &str,
     palette_id: &str,
     auto_region: bool,
 ) -> Result<(), String> {
-    let data_dir = dirs::data_local_dir()
-        .or_else(dirs::config_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(APP_IDENTIFIER);
+    let data_dir = app_data_dir();
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("No se pudo crear carpeta de datos: {e}"))?;
 
     let installed_at = SystemTime::now()
@@ -236,17 +325,20 @@ fn write_bootstrap_prefs(
 
 fn write_uninstall_script(install_dir: &Path) -> Result<PathBuf, String> {
     let uninst = install_dir.join("uninstall.bat");
+    let ps_dir = install_dir.to_string_lossy().replace('\'', "''");
     let content = format!(
         "@echo off\r\n\
          echo Desinstalando {name}...\r\n\
-         taskkill /IM rustnet-browser.exe /F >nul 2>&1\r\n\
+         taskkill /IM rustnet-browser.exe /F /T >nul 2>&1\r\n\
+         timeout /t 1 /nobreak >nul\r\n\
          del /F /Q \"%USERPROFILE%\\Desktop\\{name}.lnk\" >nul 2>&1\r\n\
          del /F /Q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\{name}.lnk\" >nul 2>&1\r\n\
          reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RustNetBrowser\" /f >nul 2>&1\r\n\
-         start \"\" /b cmd /c \"timeout /t 1 /nobreak >nul & rmdir /s /q \\\"{dir}\\\"\"\r\n\
+         cd /d \"%TEMP%\"\r\n\
+         start \"\" /min powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Start-Sleep -Seconds 1; Remove-Item -LiteralPath '{ps_dir}' -Recurse -Force -ErrorAction SilentlyContinue\"\r\n\
          exit /b 0\r\n",
         name = APP_NAME,
-        dir = install_dir.to_string_lossy()
+        ps_dir = ps_dir,
     );
     std::fs::write(&uninst, content)
         .map_err(|e| format!("No se pudo crear desinstalador: {e}"))?;
@@ -331,6 +423,7 @@ async fn run_install(
     desktop_shortcut: bool,
     start_menu_shortcut: bool,
     auto_region: bool,
+    clean_data: Option<bool>,
 ) -> Result<Value, String> {
     let trimmed = install_dir.trim();
     if trimmed.is_empty() {
@@ -339,13 +432,37 @@ async fn run_install(
         return Err(msg);
     }
 
+    let wipe_user_data = clean_data.unwrap_or(false);
     let target_dir = PathBuf::from(trimmed);
     let exe_path = target_dir.join("rustnet-browser.exe");
 
-    emit_progress(&app, 12, "Preparando carpeta de destino...", false, None);
-    std::fs::create_dir_all(&target_dir).map_err(|e| {
-        let msg = format!("No se pudo crear la carpeta de destino: {e}");
-        emit_progress(&app, 12, &msg, false, Some(&msg));
+    emit_progress(&app, 8, "Cerrando instancias anteriores de RustNet...", false, None);
+    tokio::task::spawn_blocking(kill_running_rustnet)
+        .await
+        .map_err(|e| e.to_string())?;
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+
+    emit_progress(
+        &app,
+        14,
+        if wipe_user_data {
+            "Eliminando carpeta anterior y datos previos..."
+        } else {
+            "Reemplazando archivos y limpiando caché antigua..."
+        },
+        false,
+        None,
+    );
+    let dir_clean = target_dir.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        clean_previous_install(&dir_clean)?;
+        clear_webview_caches(wipe_user_data);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|msg| {
+        emit_progress(&app, 14, &msg, false, Some(&msg));
         msg
     })?;
 
@@ -357,8 +474,26 @@ async fn run_install(
         let target_exe = exe_path.clone();
         let app_clone = app.clone();
         tokio::task::spawn_blocking(move || -> Result<(), String> {
-            let mut file = std::fs::File::create(&target_exe)
-                .map_err(|e| format!("No se pudo escribir rustnet-browser.exe (¿está abierto?): {e}"))?;
+            let mut last_err = None;
+            let mut file_opt = None;
+            for attempt in 0..8 {
+                match std::fs::File::create(&target_exe) {
+                    Ok(f) => {
+                        file_opt = Some(f);
+                        break;
+                    }
+                    Err(e) => {
+                        last_err = Some(e);
+                        if attempt < 7 {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                    }
+                }
+            }
+            let mut file = file_opt.ok_or_else(|| {
+                let detail = last_err.map(|e| e.to_string()).unwrap_or_default();
+                format!("No se pudo escribir rustnet-browser.exe (¿sigue abierto o bloqueado por antivirus?): {detail}")
+            })?;
             let total = PAYLOAD_BYTES.len().max(1);
             let chunk_size = (total / 16).max(65_536);
             let mut written = 0usize;
@@ -379,7 +514,11 @@ async fn run_install(
             Ok(())
         })
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+        .map_err(|msg| {
+            emit_progress(&app, 22, &msg, false, Some(&msg));
+            msg
+        })?;
     }
 
     #[cfg(not(feature = "bundled-payload"))]

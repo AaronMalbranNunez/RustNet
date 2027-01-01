@@ -87,6 +87,8 @@ const COPY: Record<
     cStartDesc: string;
     cLaunch: string;
     cLaunchDesc: string;
+    cClean: string;
+    cCleanDesc: string;
   }
 > = {
   es: {
@@ -127,6 +129,8 @@ const COPY: Record<
     cStartDesc: 'Registra RustNet en el menú Inicio y en Aplicaciones de Windows.',
     cLaunch: 'Abrir RustNet Browser al finalizar',
     cLaunchDesc: 'Inicia el navegador automáticamente con la paleta elegida.',
+    cClean: 'Instalación limpia (borrar datos anteriores)',
+    cCleanDesc: 'Elimina también tus datos locales previos para empezar de cero. La caché antigua siempre se limpia al reinstalar.',
   },
   en: {
     appTitle: 'RustNet Installer',
@@ -166,6 +170,8 @@ const COPY: Record<
     cStartDesc: 'Registers RustNet in Windows Start Menu and Apps list.',
     cLaunch: 'Launch RustNet Browser when done',
     cLaunchDesc: 'Opens the browser automatically using your chosen palette.',
+    cClean: 'Clean reinstall (wipe previous user data)',
+    cCleanDesc: 'Also deletes local profile data to start fresh. Old UI cache is always cleared on reinstall.',
   },
   pt: {
     appTitle: 'Instalador do RustNet',
@@ -205,6 +211,8 @@ const COPY: Record<
     cStartDesc: 'Registra o RustNet no Windows.',
     cLaunch: 'Abrir o RustNet ao concluir',
     cLaunchDesc: 'Inicia automaticamente com o tema escolhido.',
+    cClean: 'Instalação limpa (apagar dados anteriores)',
+    cCleanDesc: 'Remove também os dados locais antigos para começar do zero. O cache antigo sempre é limpo.',
   },
   fr: {
     appTitle: 'Installateur RustNet',
@@ -244,6 +252,8 @@ const COPY: Record<
     cStartDesc: 'Enregistre RustNet dans Windows.',
     cLaunch: 'Lancer RustNet à la fin',
     cLaunchDesc: 'Ouvre automatiquement avec la palette choisie.',
+    cClean: 'Installation propre (effacer les données)',
+    cCleanDesc: 'Supprime aussi les données locales précédentes. L’ancien cache est toujours vidé.',
   },
 };
 
@@ -258,6 +268,7 @@ export const InstallerApp: React.FC = () => {
   const [startMenuShortcut, setStartMenuShortcut] = useState(true);
   const [launchAfter, setLaunchAfter] = useState(true);
   const [autoRegion, setAutoRegion] = useState(true);
+  const [cleanData, setCleanData] = useState(false);
 
   const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState(false);
@@ -377,6 +388,7 @@ export const InstallerApp: React.FC = () => {
         desktopShortcut,
         startMenuShortcut,
         autoRegion,
+        cleanData,
       });
       if (launchAfter) {
         await new Promise((r) => setTimeout(r, 650));
@@ -679,6 +691,15 @@ export const InstallerApp: React.FC = () => {
                       locked: false,
                       badge: 'Auto',
                       onToggle: () => setLaunchAfter((v) => !v),
+                    },
+                    {
+                      key: 'clean',
+                      title: c.cClean,
+                      desc: c.cCleanDesc,
+                      checked: cleanData,
+                      locked: false,
+                      badge: 'Reset',
+                      onToggle: () => setCleanData((v) => !v),
                     },
                   ].map((item) => (
                     <button
