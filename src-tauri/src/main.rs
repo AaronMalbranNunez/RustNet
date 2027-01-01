@@ -9,9 +9,6 @@ fn main() {
     if !existing.trim().is_empty() {
         parts.push(existing.trim().to_string());
     }
-    if !existing.contains("AutomationControlled") {
-        parts.push("--disable-blink-features=AutomationControlled".to_string());
-    }
     if !existing.contains("autoplay-policy") {
         parts.push("--autoplay-policy=no-user-gesture-required".to_string());
     }

@@ -45,10 +45,11 @@ const contentShieldJs = `(() => {
   const host = (location.hostname || '').toLowerCase();
   const isYT = host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com');
   const isDrmSite = /(^|\\.)(primevideo\\.com|primevideo\\.tv|amazonvideo\\.com|amazon\\.[a-z.]+|disneyplus\\.com|netflix\\.com|max\\.com|hbomax\\.com|starplus\\.com|paramountplus\\.com|tv\\.apple\\.com|hulu\\.com|crunchyroll\\.com|open\\.spotify\\.com)$/i.test(host);
+  const isGoogleCore = host === 'google.com' || /^www\\.google\\.[a-z.]+$/.test(host) || /^accounts\\.google\\.[a-z.]+$/.test(host) || host === 'mail.google.com' || host === 'recaptcha.net' || host.endsWith('.recaptcha.net') || host === 'gstatic.com' || host.endsWith('.gstatic.com');
 
   const ensureCss = () => {
     try {
-      if (!window.__rustnetShieldsEnabled || !window.__rustnetAdCssText || isDrmSite) {
+      if (!window.__rustnetShieldsEnabled || !window.__rustnetAdCssText || isDrmSite || isGoogleCore) {
         const old = document.getElementById('rustnet-ad-css');
         if (old && !window.__rustnetShieldsEnabled) old.remove();
         return;
@@ -64,10 +65,9 @@ const contentShieldJs = `(() => {
       }
     } catch {}
   };
+  if (isDrmSite || isGoogleCore) return;
   setInterval(ensureCss, 1000);
   ensureCss();
-
-  if (isDrmSite) return;
 
   if (!isYT) {
     const AD_POP_RE = /(popads|popcash|propellerads|adsterra|exoclick|exosrv|realsrv|magsrv|tsyndicate|trafficjunky|trafficstars|hilltopads|clickadu|clickaine|adcash|galaksion|evadav|monetag|propu\\.sh|ntfc\\.php|notix|highperformanceformat|highrevenuegate|profitable|zoneid=|popunder=|clickid=|bet365|1xbet|caliente\\.mx|stake\\.com|bongacams|stripchat|chaturbate|livejasmin)/i;
@@ -260,7 +260,7 @@ const contentShieldJs = `(() => {
   if (typeof window.__rustnetSafetyEnabled !== 'boolean') window.__rustnetSafetyEnabled = true;
 
   const h = (location.hostname || '').toLowerCase();
-  if (!/(^|\\.)(google\\.[a-z.]+|bing\\.com|duckduckgo\\.com|search\\.brave\\.com|ecosia\\.org|startpage\\.com|search\\.yahoo\\.com)$/i.test(h)) return;
+  if (!/(^|\\.)(bing\\.com|duckduckgo\\.com|search\\.brave\\.com|ecosia\\.org|startpage\\.com|search\\.yahoo\\.com)$/i.test(h)) return;
 
   const BAD_HOSTS = /(doubleclick\\.net|popads\\.net|popcash\\.net|propellerads\\.com|adsterra\\.com|exoclick\\.com|trafficjunky\\.net|hilltopads\\.com|clickadu\\.com|bet365\\.com|1xbet\\.com|stake\\.com)/i;
   const RISKY_TLDS = /\\.(tk|ml|ga|cf|gq|top|click|loan|buzz|work|zip|mov|icu|cfd|rest|cam)$/i;

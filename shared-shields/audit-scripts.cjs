@@ -13,6 +13,18 @@ function getCollectorBootstrapScript() {
       network: [],
     });
 
+    const hostNow = (location.hostname || '').toLowerCase();
+    const isGoogleCore =
+      hostNow === 'google.com' ||
+      /^www\\.google\\.[a-z.]+$/.test(hostNow) ||
+      /^accounts\\.google\\.[a-z.]+$/.test(hostNow) ||
+      hostNow === 'mail.google.com' ||
+      hostNow === 'recaptcha.net' ||
+      hostNow.endsWith('.recaptcha.net') ||
+      hostNow === 'gstatic.com' ||
+      hostNow.endsWith('.gstatic.com');
+    if (isGoogleCore) return;
+
     const nowTime = () => {
       const d = new Date();
       return d.toTimeString().slice(0, 8);

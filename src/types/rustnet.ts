@@ -129,7 +129,7 @@ export interface ShieldsState {
   fingerprintsBlocked: number;
 }
 
-export type SearchEngineId = 'google' | 'rustnet' | 'brave' | 'bing';
+export type SearchEngineId = 'google';
 
 export type ProxyProtocol = 'socks5' | 'http' | 'https';
 

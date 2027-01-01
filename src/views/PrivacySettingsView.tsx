@@ -3,7 +3,7 @@ import { InfoTooltip } from '../components/InfoTooltip';
 import { SettingsLayout } from '../components/SettingsLayout';
 import { ToggleSwitch } from '../components/ToggleSwitch';
 import { useBrowser } from '../context/BrowserContext';
-import type { ProxyProtocol, SearchEngineId } from '../types/rustnet';
+import type { ProxyProtocol } from '../types/rustnet';
 import { DARK_PALETTES } from '../utils/darkPalettes';
 import { getDesktopBridge } from '../utils/desktopBridge';
 import { COUNTRY_REGION_LIST } from '../utils/networkRegion';
@@ -506,17 +506,15 @@ export const PrivacySettingsView: React.FC = () => {
                 {t('defaultSearchEngineDesc')}
               </div>
             </div>
-            <select
-              value={privacy.searchEngine || 'google'}
-              onChange={(e) => updatePrivacy({ searchEngine: e.target.value as SearchEngineId })}
+            <div
               aria-label={t('defaultSearchEngine')}
-              className="h-9 px-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer self-start sm:self-auto"
+              className="h-9 px-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface inline-flex items-center gap-2 self-start sm:self-auto"
             >
-              <option value="google">Google</option>
-              <option value="rustnet">{t('engineRustNetDesc')}</option>
-              <option value="brave">Brave Search</option>
-              <option value="bing">Bing</option>
-            </select>
+              <span className="material-symbols-outlined text-[16px] text-light-primary dark:text-electric-blue" aria-hidden="true">
+                search
+              </span>
+              <span>Google</span>
+            </div>
           </div>
 
           <div className="py-3.5 flex items-center justify-between gap-4">

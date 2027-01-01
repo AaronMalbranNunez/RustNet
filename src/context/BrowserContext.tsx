@@ -596,8 +596,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [shields, setShields] = useState<ShieldsState>(() => readJson('rustnet_shields', DEFAULT_SHIELDS));
   const [privacy, setPrivacy] = useState<PrivacySettings>(() => {
     const saved = readJson<Partial<PrivacySettings>>('rustnet_privacy', DEFAULT_PRIVACY);
-    const validEngines = new Set(['google', 'brave', 'bing', 'rustnet']);
-    const searchEngine = saved.searchEngine && validEngines.has(saved.searchEngine) ? saved.searchEngine : 'google';
+    const searchEngine = 'google' as const;
     const rawProxy = saved.proxyVpn;
     const validProtos = new Set(['socks5', 'http', 'https']);
     const proxyVpn = {
@@ -1775,23 +1774,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           return openWebUrl(matched[0].url);
         }
 
-        const engine = privacy.searchEngine || 'google';
-        const enc = encodeURIComponent(value);
-        if (engine === 'google') {
-          return openWebUrl(buildGoogleSearchUrl(value, networkRegionRef.current));
-        }
-        if (engine === 'brave') {
-          return openWebUrl(`https://search.brave.com/search?q=${enc}`);
-        }
-        if (engine === 'bing') {
-          return openWebUrl(`https://www.bing.com/search?q=${enc}`);
-        }
-        // 'rustnet' uses built-in search screen below
+        return openWebUrl(buildGoogleSearchUrl(value, networkRegionRef.current));
       }
 
       navigate('search', { query: value });
     },
-    [bangs, navigate, openWebUrl, privacy.searchEngine, showToast]
+    [bangs, navigate, openWebUrl, showToast]
   );
 
   const toggleShieldField = useCallback(
