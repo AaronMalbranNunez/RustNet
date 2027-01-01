@@ -51,22 +51,27 @@
 
 <table>
   <tr>
-    <td align="center" width="55%">
-      <img src="docs/screenshots/media-downloader.png" alt="RustNet Media Detector & YouTube Downloader" />
+    <td align="center" width="50%">
+      <img src="docs/screenshots/custom-installer.jpg" alt="RustNet Browser Custom Tauri v2 Windows Installer" />
       <br />
-      <sub><strong>Detector Multimedia &amp; YouTube</strong> · Enlaces directos, MP4 y descarga con selector de calidad</sub>
+      <sub><strong>Instalador Visual Personalizado (Tauri v2)</strong> · 4 paletas Studio con vista previa en vivo y espacio libre en disco</sub>
     </td>
-    <td align="center" width="45%">
-      <img src="docs/screenshots/downloads-turbo.png" alt="RustNet Turbo Downloads Popover" />
+    <td align="center" width="50%">
+      <img src="docs/screenshots/autofill-passwords.jpg" alt="RustNet Browser 1-Click Password Autofill on Kick" />
       <br />
-      <sub><strong>Panel de Descargas Turbo (4x)</strong> · Interruptor Activado/Desactivado y progreso en tiempo real</sub>
+      <sub><strong>Bóveda &amp; Autocompletado en 1 Clic</strong> · Ícono de llave en barra + tarjeta flotante en modales SPA (Kick)</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="docs/screenshots/site-audit-mp4.jpg" alt="Site Audit & Multimedia Downloader Overview" width="760" />
+    <td align="center" width="50%">
+      <img src="docs/screenshots/cloud-sync-account.jpg" alt="RustNet Account E2EE Sync and Browser Importer" />
       <br />
-      <sub><strong>Auditoría del Sitio &amp; Descargas Turbo</strong> · Resumen de red, multimedia y descarga directa MP4</sub>
+      <sub><strong>Sincronización E2EE (PC ↔ Android) &amp; Importador</strong> · Bóveda AES-256-GCM, dispositivos y migración nativa</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/site-audit-downloads.jpg" alt="RustNet Site Audit and Turbo yt-dlp Downloads" />
+      <br />
+      <sub><strong>Auditoría del Sitio &amp; Descargas Turbo / yt-dlp</strong> · Selector 1080p, progreso real y respaldo sin ffmpeg</sub>
     </td>
   </tr>
 </table>
