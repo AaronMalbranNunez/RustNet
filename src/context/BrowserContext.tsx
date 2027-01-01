@@ -637,6 +637,8 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const rawVaultCloudRef = React.useRef<RawVaultCloudDoc[]>([]);
   const vaultKeyRef = React.useRef<CryptoKey | null>(null);
   vaultKeyRef.current = vaultKey;
+  const vaultPasswordsRef = React.useRef<PasswordEntry[]>(vaultPasswords);
+  vaultPasswordsRef.current = vaultPasswords;
 
   const [extensions, setExtensions] = useState<ExtensionItem[]>(() => {
     const saved = readJson<ExtensionItem[]>('rustnet_extensions', INITIAL_EXTENSIONS);
@@ -2192,37 +2194,48 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const importVaultPasswords = useCallback(
     async (entries: PasswordEntry[], sourceLabel?: string): Promise<number> => {
       if (!entries.length) return 0;
-      const newlyAdded: PasswordEntry[] = [];
-      setVaultPasswords((prev) => {
-        const byKey = new Map<string, PasswordEntry>();
-        prev.forEach((p) => {
-          byKey.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p);
-        });
-        entries.forEach((entry, idx) => {
-          const key = `${entry.domain.trim().toLowerCase()}|${entry.username.trim().toLowerCase()}`;
-          if (!entry.secret) return;
-          const cleanEntry: PasswordEntry = {
-            id: entry.id || `pw_${Date.now().toString(36)}_${idx}`,
-            domain: entry.domain.trim(),
-            username: entry.username.trim() || '(sin usuario)',
-            secret: entry.secret,
-            sourceBrowser: entry.sourceBrowser || sourceLabel,
-            updatedAt: Date.now(),
-          };
-          if (!byKey.has(key)) {
-            newlyAdded.push(cleanEntry);
-            byKey.set(key, cleanEntry);
-          } else {
-            const existing = byKey.get(key)!;
-            if (existing.secret !== cleanEntry.secret) {
-              const updated = { ...existing, secret: cleanEntry.secret, sourceBrowser: cleanEntry.sourceBrowser, updatedAt: Date.now() };
-              newlyAdded.push(updated);
-              byKey.set(key, updated);
-            }
-          }
-        });
-        return Array.from(byKey.values());
+      const byKey = new Map<string, PasswordEntry>();
+      vaultPasswordsRef.current.forEach((p) => {
+        byKey.set(`${p.domain.toLowerCase()}|${p.username.toLowerCase()}`, p);
       });
+      const newlyAdded: PasswordEntry[] = [];
+      const now = Date.now();
+      entries.forEach((entry, idx) => {
+        const domain = String(entry.domain || '').trim();
+        const username = String(entry.username || '').trim() || '(sin usuario)';
+        if (!domain || !entry.secret) return;
+        const key = `${domain.toLowerCase()}|${username.toLowerCase()}`;
+        const cleanEntry: PasswordEntry = {
+          id: entry.id || `pw_${now.toString(36)}_${idx}`,
+          domain,
+          username,
+          secret: entry.secret,
+          sourceBrowser: entry.sourceBrowser || sourceLabel,
+          updatedAt: now,
+        };
+        if (!byKey.has(key)) {
+          newlyAdded.push(cleanEntry);
+          byKey.set(key, cleanEntry);
+        } else {
+          const existing = byKey.get(key)!;
+          if (existing.secret !== cleanEntry.secret) {
+            const updated = {
+              ...existing,
+              secret: cleanEntry.secret,
+              sourceBrowser: cleanEntry.sourceBrowser,
+              updatedAt: now,
+            };
+            newlyAdded.push(updated);
+            byKey.set(key, updated);
+          }
+        }
+      });
+      const nextList = Array.from(byKey.values());
+      vaultPasswordsRef.current = nextList;
+      setVaultPasswords(nextList);
+      try {
+        localStorage.setItem('rustnet_vault_passwords_v1', JSON.stringify(nextList));
+      } catch {}
       if (newlyAdded.length > 0 && authUser?.emailVerified && sync.passwords && vaultKeyRef.current) {
         pushVaultBatchToCloud(authUser.uid, vaultKeyRef.current, newlyAdded).catch(() => {});
       }

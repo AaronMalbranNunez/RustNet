@@ -775,42 +775,49 @@ export const BrowserChrome: React.FC = () => {
               />
 
               <div className="flex items-center gap-0.5 shrink-0">
-                {!isBlankTab && (
-                  <button
-                    type="button"
-                    data-passwords-trigger="true"
-                    onClick={() => {
-                      setSafetyOpen(false);
-                      setShieldsOpen(false);
-                      setDownloadsOpen(false);
-                      setMobileMenuOpen(false);
-                      setPasswordsOpen((open) => !open);
-                    }}
-                    aria-label={isEs ? 'Claves para este sitio' : 'Passwords for this site'}
-                    aria-expanded={passwordsOpen}
-                    title={
-                      matchedPasswordsCount > 0
-                        ? isEs
-                          ? `${matchedPasswordsCount} clave${matchedPasswordsCount === 1 ? '' : 's'} guardada${matchedPasswordsCount === 1 ? '' : 's'} para este sitio`
-                          : `${matchedPasswordsCount} saved password${matchedPasswordsCount === 1 ? '' : 's'} for this site`
-                        : isEs
-                        ? 'Claves para este sitio'
-                        : 'Passwords for this site'
-                    }
-                    className={`relative h-6 px-1 rounded-full inline-flex items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                      passwordsOpen || matchedPasswordsCount > 0
-                        ? 'text-light-primary dark:text-electric-blue bg-light-primary/15 dark:bg-electric-blue/20 hover:brightness-105'
-                        : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:bg-black/5 dark:hover:bg-white/10'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">vpn_key</span>
-                    {matchedPasswordsCount > 0 && (
-                      <span className="text-[10px] font-mono font-bold tabular-nums pr-0.5">
-                        {matchedPasswordsCount}
-                      </span>
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  data-passwords-trigger="true"
+                  onClick={() => {
+                    setSafetyOpen(false);
+                    setShieldsOpen(false);
+                    setDownloadsOpen(false);
+                    setMobileMenuOpen(false);
+                    setPasswordsOpen((open) => !open);
+                  }}
+                  aria-label={isEs ? 'Claves para este sitio' : 'Passwords for this site'}
+                  aria-expanded={passwordsOpen}
+                  title={
+                    matchedPasswordsCount > 0
+                      ? isEs
+                        ? `${matchedPasswordsCount} clave${matchedPasswordsCount === 1 ? '' : 's'} guardada${matchedPasswordsCount === 1 ? '' : 's'} para este sitio (${vaultPasswords.length} en total)`
+                        : `${matchedPasswordsCount} saved password${matchedPasswordsCount === 1 ? '' : 's'} for this site (${vaultPasswords.length} total)`
+                      : vaultPasswords.length > 0
+                      ? isEs
+                        ? `Bóveda (${vaultPasswords.length} claves guardadas)`
+                        : `Vault (${vaultPasswords.length} saved passwords)`
+                      : isEs
+                      ? 'Claves e importar CSV'
+                      : 'Passwords & import CSV'
+                  }
+                  className={`relative h-6 px-1 rounded-full inline-flex items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                    passwordsOpen || matchedPasswordsCount > 0
+                      ? 'text-light-primary dark:text-electric-blue bg-light-primary/15 dark:bg-electric-blue/20 hover:brightness-105'
+                      : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">vpn_key</span>
+                  {matchedPasswordsCount > 0 ? (
+                    <span className="text-[10px] font-mono font-bold tabular-nums pr-0.5">
+                      {matchedPasswordsCount}
+                    </span>
+                  ) : vaultPasswords.length > 0 ? (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-light-primary/70 dark:bg-electric-blue/80"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </button>
 
                 <button
                   type="button"
