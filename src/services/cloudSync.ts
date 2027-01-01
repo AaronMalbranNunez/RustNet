@@ -103,16 +103,29 @@ export function subscribeAuthState(cb: (user: User | null) => void): () => void 
 }
 
 export async function signUpWithEmail(email: string, password: string, displayName: string): Promise<User> {
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  const cleanName = clampStr(displayName, 100, email.split('@')[0] || 'Usuario RustNet');
-  await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
-  await sendEmailVerification(cred.user).catch(() => {});
-  return cred.user;
+  try {
+    auth.languageCode = 'es';
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const cleanName = clampStr(displayName, 100, email.split('@')[0] || 'Usuario RustNet');
+    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+    try {
+      await sendEmailVerification(cred.user);
+    } catch (verifyErr) {
+      console.warn('sendEmailVerification error:', verifyErr);
+    }
+    return cred.user;
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-  return cred.user;
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return cred.user;
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
 }
 
 function formatAuthError(err: unknown): string {
@@ -127,16 +140,22 @@ function formatAuthError(err: unknown): string {
   if (code === 'auth/unauthorized-domain') {
     return 'Dominio no autorizado en Firebase Auth (agrega "localhost" en Authorized domains).';
   }
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+  if (code === 'auth/too-many-requests') {
+    return 'Demasiados intentos seguidos. Espera 1 o 2 minutos antes de reenviar el correo.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
     return 'Correo o contraseña incorrectos.';
   }
   if (code === 'auth/email-already-in-use') {
-    return 'Ese correo ya está registrado. Usa "Iniciar sesión".';
+    return 'Ese correo ya está registrado. Usa "Iniciar sesión" o "Continuar con Google".';
   }
   if (code === 'auth/weak-password') {
     return 'La contraseña debe tener al menos 6 caracteres.';
   }
-  return err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.';
+  if (code === 'auth/network-request-failed') {
+    return 'Sin conexión con Firebase Auth. Revisa tu red e inténtalo de nuevo.';
+  }
+  return err instanceof Error ? err.message : 'No se pudo completar la autenticación.';
 }
 
 export async function signInWithGooglePopup(): Promise<User> {
@@ -167,7 +186,12 @@ export async function signInWithGooglePopup(): Promise<User> {
 
 export async function resendVerification(): Promise<void> {
   if (!auth.currentUser) return;
-  await sendEmailVerification(auth.currentUser);
+  try {
+    auth.languageCode = 'es';
+    await sendEmailVerification(auth.currentUser);
+  } catch (err) {
+    throw new Error(formatAuthError(err));
+  }
 }
 
 export async function refreshVerifiedUser(): Promise<User | null> {

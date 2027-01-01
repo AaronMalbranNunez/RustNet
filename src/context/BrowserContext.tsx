@@ -183,7 +183,7 @@ interface BrowserContextValue {
   signUpCloudAccount: (email: string, password: string, displayName: string) => Promise<{ ok: boolean; error?: string }>;
   signInCloudAccount: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   signInWithGoogleAccount: () => Promise<{ ok: boolean; error?: string }>;
-  resendCloudVerification: () => Promise<void>;
+  resendCloudVerification: () => Promise<{ ok: boolean; error?: string }>;
   refreshCloudVerification: () => Promise<boolean>;
   signOutCloudAccount: () => Promise<void>;
   setupOrUnlockVault: (passphrase: string) => Promise<{ ok: boolean; error?: string }>;
@@ -2370,8 +2370,15 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const resendCloudVerification = useCallback(async () => {
-    await resendVerification();
-    showToast('Correo de verificación reenviado');
+    try {
+      await resendVerification();
+      showToast('Correo de verificación reenviado (revisa Spam o Promociones)');
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo reenviar el correo de verificación';
+      showToast(msg);
+      return { ok: false, error: msg };
+    }
   }, [showToast]);
 
   const refreshCloudVerification = useCallback(async () => {

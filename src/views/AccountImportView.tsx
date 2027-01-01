@@ -537,16 +537,25 @@ export const AccountImportView: React.FC = () => {
                   Verifica tu correo electrónico ({authUser.email})
                 </h3>
                 <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
-                  Te enviamos un enlace de confirmación a tu bandeja. Por seguridad, la sincronización entre PC y Android se activa en cuanto confirmes tu correo.
+                  Te enviamos un enlace de confirmación a tu bandeja. Revisa también <strong>Spam</strong> o <strong>Promociones</strong> (remitente <span className="font-mono">firebaseapp.com</span>).
+                </p>
+                <p className="text-[11.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-1">
+                  Si tu cuenta es Gmail, también puedes pulsar <strong>Cerrar sesión</strong> y entrar con <strong>Continuar con Google</strong> para verificarte al instante.
                 </p>
               </div>
             </div>
+            {authError && (
+              <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-[12px] text-red-600 dark:text-red-400">
+                {authError}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={verifyBusy}
                 onClick={async () => {
                   setVerifyBusy(true);
+                  setAuthError(null);
                   try {
                     const verified = await refreshCloudVerification();
                     if (!verified) {
@@ -562,14 +571,29 @@ export const AccountImportView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => void resendCloudVerification()}
-                className="h-9 px-3.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer"
+                disabled={verifyBusy}
+                onClick={async () => {
+                  setVerifyBusy(true);
+                  setAuthError(null);
+                  try {
+                    const res = await resendCloudVerification();
+                    if (!res.ok) {
+                      setAuthError(res.error || 'No se pudo reenviar el correo.');
+                    }
+                  } finally {
+                    setVerifyBusy(false);
+                  }
+                }}
+                className="h-9 px-3.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-semibold text-light-on-surface dark:text-dark-on-surface cursor-pointer disabled:opacity-60"
               >
                 Reenviar correo
               </button>
               <button
                 type="button"
-                onClick={() => void signOutCloudAccount()}
+                onClick={() => {
+                  setAuthError(null);
+                  void signOutCloudAccount();
+                }}
                 className="h-9 px-3.5 rounded-lg text-[12px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
               >
                 Cerrar sesión
