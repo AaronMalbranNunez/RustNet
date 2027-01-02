@@ -127,16 +127,17 @@ pub fn default_config_path() -> PathBuf {
         .join("rustnet-region.json")
 }
 
-/// Reads persisted region before Tauri creates WebView2 so `--lang` & `--accept-lang` apply natively on first navigation.
+/// Reads persisted region before Tauri creates WebView2.
+/// In "auto" mode returns None so WebView2 uses Windows' native language & Accept-Language
+/// identically to Chrome/Edge/Firefox. Only applies flags when the user picks a manual country.
 pub fn read_startup_region_args() -> Option<(String, String)> {
     let path = default_config_path();
     let raw = fs::read_to_string(path).ok()?;
     let cfg: PersistedRegionConfig = serde_json::from_str(&raw).ok()?;
-    let profile = if !cfg.mode.is_empty() && cfg.mode != "auto" {
-        profile_for_country(&cfg.mode, None, &cfg.mode, "", "manual")
-    } else {
-        cfg.last_region?
-    };
+    if cfg.mode.is_empty() || cfg.mode.eq_ignore_ascii_case("auto") {
+        return None;
+    }
+    let profile = profile_for_country(&cfg.mode, None, &cfg.mode, "", "manual");
     let primary_lang = profile
         .navigator_languages
         .first()
@@ -315,8 +316,9 @@ pub async fn detect_region_by_ip(proxy_url: Option<String>) -> NetworkRegionStat
     profile_for_country("AR", None, "auto", "", "fallback")
 }
 
-/// Rewrites `google.ru`, `mail.google.ru`, `accounts.google.ru`, and `?hl=ru` to match detected/selected region.
-pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_mail_hl: bool) -> Option<String> {
+/// Only rescues unintended `.ru` Google redirects when the user is outside Russia.
+/// Never injects synthetic `?hl=` / `?gl=` params so Google/Gmail behave like standard browsers.
+pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, _force_mail_hl: bool) -> Option<String> {
     let mut parsed = Url::parse(raw_url).ok()?;
     let scheme = parsed.scheme();
     if scheme != "http" && scheme != "https" {
@@ -324,56 +326,20 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
     }
 
     let host = parsed.host_str()?.to_lowercase();
-    let is_foreign_ru = region.country_code != "RU";
-    let mut changed = false;
-
-    if is_foreign_ru && (host == "google.ru" || host == "www.google.ru") {
-        let _ = parsed.set_host(Some(&region.google_domain));
-        changed = true;
-    } else if is_foreign_ru && host == "mail.google.ru" {
-        let _ = parsed.set_host(Some("mail.google.com"));
-        changed = true;
-    } else if is_foreign_ru && host == "accounts.google.ru" {
-        let _ = parsed.set_host(Some("accounts.google.com"));
-        changed = true;
+    if region.country_code == "RU" {
+        return None;
     }
 
-    let updated_host = parsed.host_str()?.to_lowercase();
-    let is_google_site = updated_host == "mail.google.com"
-        || updated_host == "gmail.com"
-        || updated_host == "www.gmail.com"
-        || updated_host.starts_with("accounts.google.")
-        || updated_host.starts_with("www.google.")
-        || updated_host == "google.com";
-
-    if is_google_site {
-        let mut pairs: Vec<(String, String)> = parsed
-            .query_pairs()
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        let mut has_hl = false;
-        for (k, v) in pairs.iter_mut() {
-            if k == "hl" {
-                has_hl = true;
-                let lv = v.to_lowercase();
-                if is_foreign_ru && (lv == "ru" || lv.starts_with("ru-")) {
-                    *v = region.hl.clone();
-                    changed = true;
-                }
-            }
-        }
-        if force_mail_hl
-            && !has_hl
-            && (updated_host == "mail.google.com"
-                || updated_host == "gmail.com"
-                || updated_host == "www.gmail.com")
-        {
-            pairs.push(("hl".to_string(), region.hl.clone()));
-            changed = true;
-        }
-        if changed {
-            parsed.query_pairs_mut().clear().extend_pairs(pairs);
-        }
+    let mut changed = false;
+    if host == "google.ru" || host == "www.google.ru" {
+        let _ = parsed.set_host(Some("www.google.com"));
+        changed = true;
+    } else if host == "mail.google.ru" {
+        let _ = parsed.set_host(Some("mail.google.com"));
+        changed = true;
+    } else if host == "accounts.google.ru" {
+        let _ = parsed.set_host(Some("accounts.google.com"));
+        changed = true;
     }
 
     if changed {
@@ -383,38 +349,8 @@ pub fn normalize_google_url(raw_url: &str, region: &NetworkRegionState, force_ma
     }
 }
 
-pub fn build_region_init_js(region: &NetworkRegionState) -> String {
-    let hl_json = serde_json::to_string(&region.hl).unwrap_or_else(|_| "\"es-419\"".to_string());
-    let domain_json = serde_json::to_string(&region.google_domain).unwrap_or_else(|_| "\"www.google.com\"".to_string());
-    let cc_json = serde_json::to_string(&region.country_code).unwrap_or_else(|_| "\"AR\"".to_string());
-
-    // Keep native Navigator.prototype.language(s) untouched (WebView2 uses --lang / --accept-lang natively)
-    // so Google BotGuard / reCAPTCHA does not flag tampered prototype getters.
-    format!(
-        r#"(() => {{
-  try {{
-    const h = (location.hostname || '').toLowerCase();
-    const cc = {cc_json};
-    if (cc !== 'RU') {{
-      if (h === 'google.ru' || h === 'www.google.ru') {{
-        location.replace(location.href.replace(/^https?:\/\/(www\.)?google\.ru/i, 'https://' + {domain_json}));
-        return;
-      }}
-      if (h === 'mail.google.ru' || h === 'accounts.google.ru') {{
-        location.replace(location.href.replace(/\.google\.ru/i, '.google.com'));
-        return;
-      }}
-      const isGoogle = h === 'mail.google.com' || h === 'gmail.com' || h.startsWith('accounts.google.') || h.startsWith('www.google.') || h === 'google.com';
-      if (isGoogle) {{
-        const u = new URL(location.href);
-        const hl = (u.searchParams.get('hl') || '').toLowerCase();
-        if (hl === 'ru' || hl.startsWith('ru-')) {{
-          u.searchParams.set('hl', {hl_json});
-          location.replace(u.toString());
-        }}
-      }}
-    }}
-  }} catch (e) {{}}
-}})();"#,
-    )
+pub fn build_region_init_js(_region: &NetworkRegionState) -> String {
+    // Keep Google & all sites 100% untouched by injected region JS so WebView2 behaves
+    // identically to Chrome/Edge/Firefox using native OS/manual Accept-Language headers.
+    String::new()
 }

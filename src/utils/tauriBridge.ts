@@ -61,9 +61,6 @@ export function installTauriBridge(): void {
     setSiteSafety: (enabled) => {
       invoke('set_site_safety', { enabled: Boolean(enabled) }).catch(() => {});
     },
-    setTurboDownloads: (enabled) => {
-      invoke('set_turbo_downloads', { enabled: Boolean(enabled) }).catch(() => {});
-    },
     setLang: (lang) => {
       invoke('set_lang', { lang: String(lang || 'es') }).catch(() => {});
     },
@@ -126,8 +123,6 @@ export function installTauriBridge(): void {
       invoke('download_media', { tabId, url, filename: filename ?? null }),
     downloadWithYtDlp: (url, title, quality) =>
       invoke('download_with_ytdlp', { url, title: title ?? null, quality: quality ?? 'best' }),
-    turboDownload: (url, filename) =>
-      invoke('turbo_download', { url, filename: filename ?? null }),
     openDownloadFile: (id, filename) =>
       invoke('open_download_file', { id, filename: filename ?? null }),
     showDownloadInFolder: (id, filename) =>

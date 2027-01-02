@@ -160,11 +160,9 @@ interface BrowserContextValue {
   showDownloadInFolder: (dl: DownloadItem) => void;
   openDownloadFile: (dl: DownloadItem) => void;
   retryDownload: (dl: DownloadItem) => void;
-  turboDownloadsEnabled: boolean;
-  toggleTurboDownloads: () => void;
   downloadQuality: VideoDownloadQuality;
   setDownloadQuality: (quality: VideoDownloadQuality) => void;
-  startTurboDownload: (url: string, filename?: string, quality?: VideoDownloadQuality) => Promise<{ ok: boolean; error?: string }>;
+  startDirectDownload: (url: string, filename?: string, quality?: VideoDownloadQuality) => Promise<{ ok: boolean; error?: string }>;
   openDownloadsFolder: () => void;
   historyItems: HistoryItem[];
   importHistoryBatch: (items: HistoryItem[]) => number;
@@ -180,6 +178,7 @@ interface BrowserContextValue {
   cloudProfile: CloudUserDoc | null;
   cloudDevices: CloudDeviceInfo[];
   cloudSyncStatus: CloudSyncStatus;
+  cloudSyncError: string | null;
   vaultUnlocked: boolean;
   signUpCloudAccount: (email: string, password: string, displayName: string) => Promise<{ ok: boolean; error?: string }>;
   signInCloudAccount: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
@@ -612,10 +611,6 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => readJson('rustnet_bookmarks', INITIAL_BOOKMARKS));
   const [readingList, setReadingList] = useState<ReadingListItem[]>(() => readJson('rustnet_reading_list', INITIAL_READING_LIST));
   const [downloads, setDownloads] = useState<DownloadItem[]>(() => (getDesktopBridge() ? [] : INITIAL_DOWNLOADS));
-  const [turboDownloadsEnabled, setTurboDownloadsEnabled] = useState<boolean>(() => {
-    const saved = localStorage.getItem('rustnet_turbo_downloads');
-    return saved === null ? true : saved === 'true';
-  });
   const [downloadQuality, setDownloadQualityState] = useState<VideoDownloadQuality>(() => {
     const saved = localStorage.getItem('rustnet_download_quality');
     if (saved === 'best' || saved === '1080' || saved === '720' || saved === '480' || saved === '360' || saved === 'audio') {
@@ -632,6 +627,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [cloudProfile, setCloudProfile] = useState<CloudUserDoc | null>(null);
   const [cloudDevices, setCloudDevices] = useState<CloudDeviceInfo[]>([]);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('offline');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
   const rawVaultCloudRef = React.useRef<RawVaultCloudDoc[]>([]);
   const vaultKeyRef = React.useRef<CryptoKey | null>(null);
@@ -859,10 +855,6 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     localStorage.setItem('rustnet_privacy', JSON.stringify(privacy));
   }, [privacy]);
-  useEffect(() => {
-    localStorage.setItem('rustnet_turbo_downloads', String(turboDownloadsEnabled));
-    getDesktopBridge()?.setTurboDownloads?.(turboDownloadsEnabled);
-  }, [turboDownloadsEnabled]);
   useEffect(() => {
     localStorage.setItem('rustnet_download_quality', downloadQuality);
   }, [downloadQuality]);
@@ -2027,7 +2019,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [showDownloadInFolder]
   );
 
-  const startTurboDownload = useCallback(
+  const startDirectDownload = useCallback(
     async (rawUrl: string, filename?: string, quality?: VideoDownloadQuality): Promise<{ ok: boolean; error?: string }> => {
       const trimmed = String(rawUrl || '').trim();
       if (!trimmed) return { ok: false, error: 'Pegá un enlace primero' };
@@ -2054,22 +2046,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         else if (res?.error) showToast(res.error);
         return { ok: Boolean(res?.ok), error: res?.error };
       }
-      if (turboDownloadsEnabled && bridge?.turboDownload) {
-        const res = await bridge.turboDownload(safe, filename);
-        if (res?.ok) {
-          showToast(
-            res.parallel
-              ? `⚡ Descarga Turbo (${res.connections || 4} conexiones): ${res.filename}`
-              : `Descargando: ${res.filename}`
-          );
-        } else if (res?.error) {
-          showToast(res.error);
-        }
-        return { ok: Boolean(res?.ok), error: res?.error };
-      }
       if (bridge) {
         const res = await bridge.downloadMedia(activeTabId, safe, filename);
-        if (res?.ok) showToast(`Descargando enlace…`);
+        if (res?.ok) showToast('Descargando enlace…');
         else if (res?.error) showToast(res.error);
         return { ok: Boolean(res?.ok), error: res?.error };
       }
@@ -2089,24 +2068,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return { ok: false, error: 'No se pudo iniciar la descarga' };
       }
     },
-    [activeTabId, downloadQuality, showToast, turboDownloadsEnabled]
+    [activeTabId, downloadQuality, showToast]
   );
 
   const setDownloadQuality = useCallback((quality: VideoDownloadQuality) => {
     setDownloadQualityState(quality);
   }, []);
-
-  const toggleTurboDownloads = useCallback(() => {
-    setTurboDownloadsEnabled((prev) => {
-      const next = !prev;
-      showToast(
-        next
-          ? '⚡ Descargas Turbo (4x) activadas'
-          : 'Descargas Turbo desactivadas (descarga normal)'
-      );
-      return next;
-    });
-  }, [showToast]);
 
   const retryDownload = useCallback(
     (dl: DownloadItem) => {
@@ -2114,9 +2081,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         showToast('Este elemento no tiene enlace para reintentar');
         return;
       }
-      startTurboDownload(dl.url, dl.filename).catch(() => {});
+      startDirectDownload(dl.url, dl.filename).catch(() => {});
     },
-    [showToast, startTurboDownload]
+    [showToast, startDirectDownload]
   );
 
   const openDownloadsFolder = useCallback(() => {
@@ -2277,6 +2244,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setVaultKey(null);
         rawVaultCloudRef.current = [];
         setCloudSyncStatus('offline');
+        setCloudSyncError(null);
         return;
       }
       if (!user.emailVerified) {
@@ -2284,10 +2252,12 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setCloudDevices([]);
         setVaultKey(null);
         setCloudSyncStatus('unverified');
+        setCloudSyncError(null);
         return;
       }
 
       setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
       try {
         const docProfile = await ensureUserAccountDoc(user, sync);
         setCloudProfile(docProfile);
@@ -2296,6 +2266,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
         await registerDeviceInCloud(user.uid, tabs.length, workspaces.length);
         setCloudSyncStatus(vaultKeyRef.current ? 'synced' : 'locked');
+        setCloudSyncError(null);
 
         unsubCollections = subscribeUserCloudCollections(user.uid, {
           onBookmarks: (cloudBms) => {
@@ -2345,12 +2316,14 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
           onDevices: (devs) => {
             setCloudDevices(devs);
           },
-          onError: () => {
+          onError: (err) => {
             setCloudSyncStatus('error');
+            setCloudSyncError(err instanceof Error ? err.message : 'Error leyendo datos sincronizados.');
           },
         });
-      } catch {
+      } catch (err) {
         setCloudSyncStatus('error');
+        setCloudSyncError(err instanceof Error ? err.message : 'Error conectando con la nube.');
       }
     });
 
@@ -2423,6 +2396,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setCloudProfile(null);
     setCloudDevices([]);
     setCloudSyncStatus('offline');
+    setCloudSyncError(null);
     showToast('Sesión cerrada en este dispositivo');
   }, [showToast]);
 
@@ -2499,6 +2473,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
     setCloudSyncStatus('syncing');
+    setCloudSyncError(null);
     try {
       await ensureUserAccountDoc(authUser, sync);
       await registerDeviceInCloud(authUser.uid, tabs.length, workspaces.length);
@@ -2512,10 +2487,13 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await pushVaultBatchToCloud(authUser.uid, vaultKeyRef.current, vaultPasswords);
       }
       setCloudSyncStatus(vaultKeyRef.current ? 'synced' : 'locked');
+      setCloudSyncError(null);
       showToast('Sincronización completada con tu cuenta RustNet');
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error al sincronizar con la nube';
       setCloudSyncStatus('error');
-      showToast('Error al sincronizar con la nube');
+      setCloudSyncError(msg);
+      showToast(msg);
     }
   }, [authUser, bookmarks, historyItems, showToast, sync, tabs.length, vaultPasswords, workspaces.length]);
 
@@ -3232,11 +3210,9 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         showDownloadInFolder,
         openDownloadFile,
         retryDownload,
-        turboDownloadsEnabled,
-        toggleTurboDownloads,
         downloadQuality,
         setDownloadQuality,
-        startTurboDownload,
+        startDirectDownload,
         openDownloadsFolder,
         historyItems,
         importHistoryBatch,
@@ -3252,6 +3228,7 @@ export const BrowserProvider: React.FC<{ children: React.ReactNode }> = ({ child
         cloudProfile,
         cloudDevices,
         cloudSyncStatus,
+        cloudSyncError,
         vaultUnlocked: Boolean(vaultKey),
         signUpCloudAccount,
         signInCloudAccount,

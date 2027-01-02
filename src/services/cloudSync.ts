@@ -22,6 +22,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -299,30 +300,25 @@ export async function registerDeviceInCloud(
   const meta = detectCurrentDeviceMeta();
   const ref = doc(db, 'users', uid, 'devices', deviceId);
   try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      await setDoc(
-        ref,
-        {
-          deviceName: clampStr(meta.deviceName, 80, 'RustNet'),
-          platform: meta.platform,
-          tabsCount: Math.max(0, Math.min(5000, Math.round(tabsCount))),
-          workspacesCount: Math.max(0, Math.min(200, Math.round(workspacesCount))),
-          lastSeenAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'devices'), where('ownerId', '==', uid), limit(50))
+    );
+    const exists = existingSnap.docs.some((d) => d.id === deviceId);
+    const fields = {
+      deviceName: clampStr(meta.deviceName, 80, 'RustNet'),
+      platform: meta.platform,
+      tabsCount: Math.max(0, Math.min(5000, Math.round(tabsCount))),
+      workspacesCount: Math.max(0, Math.min(200, Math.round(workspacesCount))),
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (exists) {
+      await updateDoc(ref, fields);
     } else {
       await setDoc(ref, {
         ownerId: uid,
-        deviceName: clampStr(meta.deviceName, 80, 'RustNet'),
-        platform: meta.platform,
-        tabsCount: Math.max(0, Math.min(5000, Math.round(tabsCount))),
-        workspacesCount: Math.max(0, Math.min(200, Math.round(workspacesCount))),
-        lastSeenAt: serverTimestamp(),
+        ...fields,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
@@ -365,28 +361,24 @@ export async function upsertBookmarkToCloud(uid: string, bm: BookmarkItem): Prom
   const id = sanitizeFirestoreId(bm.id, 'bm');
   const ref = doc(db, 'users', uid, 'bookmarks', id);
   try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      await setDoc(
-        ref,
-        {
-          title: clampStr(bm.title, 200, 'Favorito'),
-          url: clampStr(bm.url, 2048, 'https://rustnet.browser'),
-          folder: clampStr(bm.folder, 80, 'Favoritos'),
-          icon: clampStr(bm.icon, 64, 'star'),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'bookmarks'), where('ownerId', '==', uid), limit(250))
+    );
+    const exists = existingSnap.docs.some((d) => d.id === id);
+    const fields = {
+      title: clampStr(bm.title, 200, 'Favorito'),
+      url: clampStr(bm.url, 2048, 'https://rustnet.browser'),
+      folder: clampStr(bm.folder, 80, 'Favoritos'),
+      icon: clampStr(bm.icon, 64, 'star'),
+      updatedAt: serverTimestamp(),
+    };
+    if (exists) {
+      await updateDoc(ref, fields);
     } else {
       await setDoc(ref, {
         ownerId: uid,
-        title: clampStr(bm.title, 200, 'Favorito'),
-        url: clampStr(bm.url, 2048, 'https://rustnet.browser'),
-        folder: clampStr(bm.folder, 80, 'Favoritos'),
-        icon: clampStr(bm.icon, 64, 'star'),
+        ...fields,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
@@ -407,7 +399,10 @@ export async function upsertReadingItemToCloud(uid: string, item: ReadingListIte
   const id = sanitizeFirestoreId(item.id, 'rl');
   const ref = doc(db, 'users', uid, 'readingList', id);
   try {
-    const existing = await getDoc(ref);
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'readingList'), where('ownerId', '==', uid), limit(200))
+    );
+    const exists = existingSnap.docs.some((d) => d.id === id);
     const fields = {
       title: clampStr(item.title, 240, 'Artículo'),
       source: clampStr(item.source, 120, 'web'),
@@ -416,8 +411,8 @@ export async function upsertReadingItemToCloud(uid: string, item: ReadingListIte
       articleId: clampStr(item.articleId, 128, 'memory-safety'),
       updatedAt: serverTimestamp(),
     };
-    if (existing.exists()) {
-      await setDoc(ref, fields, { merge: true });
+    if (exists) {
+      await updateDoc(ref, fields);
     } else {
       await setDoc(ref, { ownerId: uid, ...fields, createdAt: serverTimestamp() });
     }

@@ -396,8 +396,8 @@ export const PrivacySettingsView: React.FC = () => {
             </h2>
             <p className="text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
               {isEs
-                ? 'Detecta tu país según tu IP/red para abrir Google y Gmail en tu idioma y evitar redirecciones como google.ru.'
-                : 'Detects your country from your IP/network so Google and Gmail load in your language and avoid foreign redirects.'}
+                ? 'En Automático usa el idioma y la IP de tu sistema como Chrome o Edge. Elige un país solo si quieres forzar otro idioma.'
+                : 'In Automatic mode it uses your system language and IP just like Chrome or Edge. Pick a country only to override it.'}
             </p>
           </div>
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant/60 dark:border-dark-outline-variant text-[12px] font-mono text-light-on-surface dark:text-dark-on-surface self-start sm:self-auto shrink-0">
@@ -482,10 +482,6 @@ export const PrivacySettingsView: React.FC = () => {
               {isEs ? 'Limpiar idioma en Google/Gmail' : 'Reset Google/Gmail locale'}
             </button>
           </div>
-        </div>
-
-        <div className="text-[11.5px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          {isEs ? 'Dominio Google:' : 'Google domain:'} <strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.googleDomain}</strong> · hl=<strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.hl}</strong> · gl=<strong className="text-light-on-surface dark:text-dark-on-surface">{networkRegion.gl}</strong> · {isEs ? 'Origen:' : 'Source:'} {networkRegion.source}
         </div>
       </div>
 

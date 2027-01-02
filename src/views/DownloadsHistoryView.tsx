@@ -12,11 +12,9 @@ export const DownloadsHistoryView: React.FC = () => {
     showDownloadInFolder,
     openDownloadFile,
     retryDownload,
-    turboDownloadsEnabled,
-    toggleTurboDownloads,
     downloadQuality,
     setDownloadQuality,
-    startTurboDownload,
+    startDirectDownload,
     openDownloadsFolder,
     historyItems,
     removeHistoryItem,
@@ -28,19 +26,19 @@ export const DownloadsHistoryView: React.FC = () => {
 
   const [activeSubTab, setActiveSubTab] = useState<'downloads' | 'history'>('downloads');
   const [filter, setFilter] = useState('');
-  const [turboUrl, setTurboUrl] = useState('');
-  const [turboBusy, setTurboBusy] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState('');
+  const [downloadBusy, setDownloadBusy] = useState(false);
 
-  const handleTurboSubmit = (e: React.FormEvent) => {
+  const handleDownloadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!turboUrl.trim() || turboBusy) return;
-    setTurboBusy(true);
-    startTurboDownload(turboUrl, undefined, downloadQuality)
+    if (!downloadUrl.trim() || downloadBusy) return;
+    setDownloadBusy(true);
+    startDirectDownload(downloadUrl, undefined, downloadQuality)
       .then((res) => {
-        if (res.ok) setTurboUrl('');
+        if (res.ok) setDownloadUrl('');
         else if (res.error) showToast(res.error);
       })
-      .finally(() => setTurboBusy(false));
+      .finally(() => setDownloadBusy(false));
   };
 
   const filteredDownloads = useMemo(() => {
@@ -128,64 +126,21 @@ export const DownloadsHistoryView: React.FC = () => {
 
       {activeSubTab === 'downloads' ? (
         <div className="space-y-4">
-          {/* Turbo Downloads ON/OFF Card */}
-          <div className="p-4 rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/85 border border-light-outline-variant/60 dark:border-dark-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  turboDownloadsEnabled
-                    ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green'
-                    : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[21px]" aria-hidden="true">bolt</span>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[14px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                  Acelerador de descargas (Turbo 4x)
-                </div>
-                <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
-                  {turboDownloadsEnabled
-                    ? 'Activado: divide descargas compatibles en 4 conexiones paralelas para mayor velocidad.'
-                    : 'Desactivado: las descargas usan una sola conexión estándar del navegador.'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={toggleTurboDownloads}
-              aria-pressed={turboDownloadsEnabled}
-              className={`h-9 px-4 rounded-xl text-[13px] font-semibold border inline-flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer self-start sm:self-auto ${
-                turboDownloadsEnabled
-                  ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green border-light-shield-green-border/80 dark:border-shield-green-border/80 hover:brightness-105'
-                  : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface dark:text-dark-on-surface border-light-outline-variant/70 dark:border-dark-outline-variant hover:border-light-primary dark:hover:border-electric-blue'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  turboDownloadsEnabled ? 'bg-light-shield-green dark:bg-shield-green' : 'bg-current opacity-45'
-                }`}
-                aria-hidden="true"
-              />
-              <span>{turboDownloadsEnabled ? 'Activado · Desactivar' : 'Desactivado · Activar'}</span>
-            </button>
-          </div>
-
-          {/* Direct Link Turbo Downloader Bar */}
+          {/* Direct Link Downloader Bar */}
           <form
-            onSubmit={handleTurboSubmit}
+            onSubmit={handleDownloadSubmit}
             className="p-3.5 rounded-2xl bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/85 border border-light-outline-variant/60 dark:border-dark-outline-variant flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
           >
             <div className="flex items-center gap-2 flex-1 min-w-0 h-10 px-3 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/60 dark:border-dark-outline-variant focus-within:border-light-primary dark:focus-within:border-electric-blue">
               <span className="material-symbols-outlined text-[18px] text-light-primary dark:text-electric-blue shrink-0" aria-hidden="true">
-                {turboDownloadsEnabled ? 'bolt' : 'link'}
+                link
               </span>
               <input
                 type="text"
-                value={turboUrl}
-                onChange={(e) => setTurboUrl(e.target.value)}
-                placeholder="Pegá cualquier enlace (archivo, ZIP, MP4 o YouTube) para bajarlo rápido…"
-                aria-label="Enlace para descarga rápida"
+                value={downloadUrl}
+                onChange={(e) => setDownloadUrl(e.target.value)}
+                placeholder="Pegá un enlace directo (archivo, ZIP, MP4 o YouTube)…"
+                aria-label="Enlace para descargar"
                 className="w-full bg-transparent text-[13px] font-mono text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant/70 focus:outline-none min-w-0"
               />
             </div>
@@ -204,11 +159,11 @@ export const DownloadsHistoryView: React.FC = () => {
             </select>
             <button
               type="submit"
-              disabled={!turboUrl.trim() || turboBusy}
+              disabled={!downloadUrl.trim() || downloadBusy}
               className="h-10 px-4 rounded-xl bg-light-primary dark:bg-electric-blue text-white dark:text-dark-on-primary text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-50 shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">download</span>
-              <span>{turboBusy ? 'Iniciando…' : turboDownloadsEnabled ? 'Descargar Turbo' : 'Descargar'}</span>
+              <span>{downloadBusy ? 'Iniciando…' : 'Descargar'}</span>
             </button>
           </form>
 
@@ -243,7 +198,7 @@ export const DownloadsHistoryView: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {!dl.id.startsWith('turbo-') && !dl.id.startsWith('ytdlp-') && (
+                    {!dl.id.startsWith('ytdlp-') && (
                       <button
                         type="button"
                         onClick={() => toggleDownloadPause(dl.id)}

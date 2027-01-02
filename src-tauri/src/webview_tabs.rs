@@ -621,7 +621,23 @@ pub async fn open_or_navigate_tab(
             0
         };
         if !is_started {
-            let _ = wv.eval("if(window.__rustnetShieldsEnabled&&window.__rustnetAdCssText&&document.documentElement&&!document.getElementById('rustnet-ad-css')){const s=document.createElement('style');s.id='rustnet-ad-css';s.textContent=window.__rustnetAdCssText;(document.head||document.documentElement).appendChild(s);}");
+            let skip_eval = Url::parse(&url_str)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+                .map(|h| {
+                    h == "google.com"
+                        || h.starts_with("www.google.")
+                        || h.starts_with("accounts.google.")
+                        || h == "mail.google.com"
+                        || h == "recaptcha.net"
+                        || h.ends_with(".recaptcha.net")
+                        || h == "gstatic.com"
+                        || h.ends_with(".gstatic.com")
+                })
+                .unwrap_or(false);
+            if !skip_eval {
+                let _ = wv.eval("if(window.__rustnetShieldsEnabled&&window.__rustnetAdCssText&&document.documentElement&&!document.getElementById('rustnet-ad-css')){const s=document.createElement('style');s.id='rustnet-ad-css';s.textContent=window.__rustnetAdCssText;(document.head||document.documentElement).appendChild(s);}");
+            }
         }
         let _ = app_load.emit(
             "rustnet:tab-updated",

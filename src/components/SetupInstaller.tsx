@@ -33,16 +33,6 @@ const INSTALL_COMPONENTS: ComponentOption[] = [
     },
   },
   {
-    id: 'turbo',
-    sizeMb: 18,
-    labels: {
-      es: { name: 'Descargas Turbo 4x & Media', desc: 'Segmentación paralela y selector de calidad para video.' },
-      en: { name: 'Turbo Downloads 4x & Media', desc: 'Parallel chunking and video stream quality selector.' },
-      pt: { name: 'Downloads Turbo 4x & Mídia', desc: 'Segmentação paralela e seletor de qualidade de vídeo.' },
-      fr: { name: 'Téléchargements Turbo 4x', desc: 'Segmentation parallèle et sélecteur de qualité vidéo.' },
-    },
-  },
-  {
     id: 'doh',
     sizeMb: 14,
     labels: {
@@ -205,7 +195,6 @@ export const SetupInstaller: React.FC = () => {
   const [activeStep, setActiveStep] = useState<StepIndex>(2); // Starts on "Tema Visual"
   const [enabledComponents, setEnabledComponents] = useState<Record<string, boolean>>({
     core: true,
-    turbo: true,
     doh: true,
     drm: true,
   });

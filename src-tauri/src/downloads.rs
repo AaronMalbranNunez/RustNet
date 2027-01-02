@@ -181,7 +181,6 @@ pub async fn start_http_download(
     state: Arc<DownloadsState>,
     url: String,
     preferred_name: Option<String>,
-    turbo_parallel: bool,
 ) -> Value {
     let dir = downloads_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -215,29 +214,6 @@ pub async fn start_http_download(
         Err(e) => return json!({ "ok": false, "error": e.to_string() }),
     };
 
-    let (accept_ranges, content_len) = if turbo_parallel {
-        if let Ok(head) = client.head(&url).send().await {
-            let ar = head
-                .headers()
-                .get("accept-ranges")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_lowercase().contains("bytes"))
-                .unwrap_or(false);
-            let len = head
-                .headers()
-                .get("content-length")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
-            (ar, len)
-        } else {
-            (false, 0)
-        }
-    } else {
-        (false, 0)
-    };
-
-    let use_parallel = turbo_parallel && accept_ranges && content_len >= 2 * 1024 * 1024;
     let id_ret = id.clone();
     let final_name_ret = final_name.clone();
 
@@ -247,7 +223,7 @@ pub async fn start_http_download(
         &final_name,
         &url,
         &domain,
-        content_len,
+        0,
         0,
         0.0,
         "downloading",
@@ -260,32 +236,17 @@ pub async fn start_http_download(
     let dest_bg = dest.clone();
 
     tokio::spawn(async move {
-        let ok = if use_parallel {
-            download_parallel(
-                &client,
-                &app_bg,
-                &id,
-                &final_name,
-                &url_bg,
-                &domain,
-                &dest_bg,
-                content_len,
-                &ctrl,
-            )
-            .await
-        } else {
-            download_single(
-                &client,
-                &app_bg,
-                &id,
-                &final_name,
-                &url_bg,
-                &domain,
-                &dest_bg,
-                &ctrl,
-            )
-            .await
-        };
+        let res = download_single(
+            &client,
+            &app_bg,
+            &id,
+            &final_name,
+            &url_bg,
+            &domain,
+            &dest_bg,
+            &ctrl,
+        )
+        .await;
 
         if let Ok(mut map) = state_bg.controls.write() {
             map.remove(&id);
@@ -293,9 +254,22 @@ pub async fn start_http_download(
 
         if ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
             let _ = tokio::fs::remove_file(&dest_bg).await;
-            emit_dl(&app_bg, &id, &final_name, &url_bg, &domain, content_len, 0, 0.0, "cancelled", None);
-        } else if !ok {
-            emit_dl(&app_bg, &id, &final_name, &url_bg, &domain, content_len, 0, 0.0, "cancelled", None);
+            emit_dl(&app_bg, &id, &final_name, &url_bg, &domain, 0, 0, 0.0, "cancelled", None);
+        } else if let Err(msg) = res {
+            let _ = tokio::fs::remove_file(&dest_bg).await;
+            emit_dl_with_error(
+                &app_bg,
+                &id,
+                &final_name,
+                &url_bg,
+                &domain,
+                0,
+                0,
+                0.0,
+                "cancelled",
+                None,
+                Some(&msg),
+            );
         }
     });
 
@@ -303,8 +277,6 @@ pub async fn start_http_download(
         "ok": true,
         "id": id_ret,
         "filename": final_name_ret,
-        "parallel": use_parallel,
-        "connections": if use_parallel { 4 } else { 1 },
     })
 }
 
@@ -317,16 +289,19 @@ async fn download_single(
     domain: &str,
     dest: &Path,
     ctrl: &Arc<AtomicU8>,
-) -> bool {
-    let resp = match client.get(url).send().await {
-        Ok(r) if r.status().is_success() => r,
-        _ => return false,
-    };
+) -> Result<(), String> {
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Error de red: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("El servidor respondió HTTP {}", resp.status().as_u16()));
+    }
     let total = resp.content_length().unwrap_or(0);
-    let mut file = match tokio::fs::File::create(dest).await {
-        Ok(f) => f,
-        Err(_) => return false,
-    };
+    let mut file = tokio::fs::File::create(dest)
+        .await
+        .map_err(|e| format!("No se pudo crear el archivo: {}", e))?;
 
     let mut stream = resp.bytes_stream();
     let mut received: u64 = 0;
@@ -336,7 +311,7 @@ async fn download_single(
     while let Some(chunk_res) = stream.next().await {
         loop {
             match ctrl.load(Ordering::SeqCst) {
-                STATE_CANCELLED => return false,
+                STATE_CANCELLED => return Err("Cancelado".to_string()),
                 STATE_PAUSED => {
                     emit_dl(app, id, filename, url, domain, total, received, 0.0, "paused", Some(dest));
                     tokio::time::sleep(Duration::from_millis(250)).await;
@@ -344,13 +319,10 @@ async fn download_single(
                 _ => break,
             }
         }
-        let chunk = match chunk_res {
-            Ok(c) => c,
-            Err(_) => return false,
-        };
-        if file.write_all(&chunk).await.is_err() {
-            return false;
-        }
+        let chunk = chunk_res.map_err(|e| format!("Descarga interrumpida: {}", e))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Error escribiendo archivo: {}", e))?;
         received += chunk.len() as u64;
         if last_emit.elapsed() >= Duration::from_millis(350) {
             let secs = started.elapsed().as_secs_f64().max(0.05);
@@ -361,127 +333,7 @@ async fn download_single(
     }
     let _ = file.flush().await;
     emit_dl(app, id, filename, url, domain, total.max(received), received, 0.0, "completed", Some(dest));
-    true
-}
-
-async fn download_parallel(
-    client: &reqwest::Client,
-    app: &AppHandle,
-    id: &str,
-    filename: &str,
-    url: &str,
-    domain: &str,
-    dest: &Path,
-    total: u64,
-    ctrl: &Arc<AtomicU8>,
-) -> bool {
-    let conns: u64 = 4;
-    let chunk_size = total / conns;
-    let progress = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut handles = Vec::new();
-    let mut part_paths = Vec::new();
-
-    for i in 0..conns {
-        let start = i * chunk_size;
-        let end = if i == conns - 1 {
-            total - 1
-        } else {
-            (i + 1) * chunk_size - 1
-        };
-        let part_path = PathBuf::from(format!("{}.part{}", dest.display(), i));
-        part_paths.push(part_path.clone());
-        let client_c = client.clone();
-        let url_c = url.to_string();
-        let ctrl_c = ctrl.clone();
-        let prog_c = progress.clone();
-
-        handles.push(tokio::spawn(async move {
-            let resp = match client_c
-                .get(&url_c)
-                .header("Range", format!("bytes={}-{}", start, end))
-                .send()
-                .await
-            {
-                Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => r,
-                _ => return false,
-            };
-            let mut f = match tokio::fs::File::create(&part_path).await {
-                Ok(f) => f,
-                Err(_) => return false,
-            };
-            let mut stream = resp.bytes_stream();
-            while let Some(chunk_res) = stream.next().await {
-                loop {
-                    match ctrl_c.load(Ordering::SeqCst) {
-                        STATE_CANCELLED => return false,
-                        STATE_PAUSED => tokio::time::sleep(Duration::from_millis(250)).await,
-                        _ => break,
-                    }
-                }
-                let chunk = match chunk_res {
-                    Ok(c) => c,
-                    Err(_) => return false,
-                };
-                if f.write_all(&chunk).await.is_err() {
-                    return false;
-                }
-                prog_c.fetch_add(chunk.len() as u64, Ordering::Relaxed);
-            }
-            f.flush().await.is_ok()
-        }));
-    }
-
-    let started = Instant::now();
-    loop {
-        if ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
-            break;
-        }
-        let all_done = handles.iter().all(|h| h.is_finished());
-        let done_bytes = progress.load(Ordering::Relaxed);
-        let secs = started.elapsed().as_secs_f64().max(0.05);
-        let speed = (done_bytes as f64 / 1_048_576.0) / secs;
-        let st = if ctrl.load(Ordering::SeqCst) == STATE_PAUSED {
-            "paused"
-        } else {
-            "downloading"
-        };
-        emit_dl(app, id, filename, url, domain, total, done_bytes, speed, st, Some(dest));
-        if all_done {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(350)).await;
-    }
-
-    let mut all_ok = true;
-    for h in handles {
-        match h.await {
-            Ok(true) => {}
-            _ => all_ok = false,
-        }
-    }
-
-    if !all_ok || ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
-        for p in &part_paths {
-            let _ = tokio::fs::remove_file(p).await;
-        }
-        return false;
-    }
-
-    let mut out = match tokio::fs::File::create(dest).await {
-        Ok(f) => f,
-        Err(_) => return false,
-    };
-    for p in &part_paths {
-        if let Ok(bytes) = tokio::fs::read(p).await {
-            if out.write_all(&bytes).await.is_err() {
-                return false;
-            }
-        }
-        let _ = tokio::fs::remove_file(p).await;
-    }
-    let _ = out.flush().await;
-    emit_dl(app, id, filename, url, domain, total, total, 0.0, "completed", Some(dest));
-    true
+    Ok(())
 }
 
 fn emit_dl_with_error(

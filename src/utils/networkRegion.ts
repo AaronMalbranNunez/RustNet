@@ -238,32 +238,13 @@ export function normalizeUrlForRegion(rawUrl: string, region: CountryRegionProfi
   try {
     const u = new URL(rawUrl);
     const host = u.hostname.toLowerCase();
-    const isForeignRu = region.countryCode !== 'RU';
-
-    if (isForeignRu && (host === 'google.ru' || host === 'www.google.ru')) {
-      u.hostname = region.googleDomain || 'www.google.com';
-    } else if (isForeignRu && host === 'mail.google.ru') {
-      u.hostname = 'mail.google.com';
-    } else if (isForeignRu && host === 'accounts.google.ru') {
-      u.hostname = 'accounts.google.com';
-    }
-
-    const updatedHost = u.hostname.toLowerCase();
-    const isGoogleSite =
-      updatedHost === 'mail.google.com' ||
-      updatedHost === 'gmail.com' ||
-      updatedHost === 'www.gmail.com' ||
-      updatedHost.startsWith('accounts.google.') ||
-      updatedHost.startsWith('www.google.') ||
-      updatedHost === 'google.com';
-
-    if (isGoogleSite) {
-      const curHl = (u.searchParams.get('hl') || '').toLowerCase();
-      if (isForeignRu && (curHl === 'ru' || curHl.startsWith('ru-'))) {
-        u.searchParams.set('hl', region.hl);
-      }
-      if ((updatedHost === 'mail.google.com' || updatedHost === 'gmail.com' || updatedHost === 'www.gmail.com') && !u.searchParams.get('hl')) {
-        u.searchParams.set('hl', region.hl);
+    if (region.countryCode !== 'RU') {
+      if (host === 'google.ru' || host === 'www.google.ru') {
+        u.hostname = 'www.google.com';
+      } else if (host === 'mail.google.ru') {
+        u.hostname = 'mail.google.com';
+      } else if (host === 'accounts.google.ru') {
+        u.hostname = 'accounts.google.com';
       }
     }
     return u.toString();
@@ -272,8 +253,7 @@ export function normalizeUrlForRegion(rawUrl: string, region: CountryRegionProfi
   }
 }
 
-export function buildGoogleSearchUrl(query: string, region: CountryRegionProfile): string {
+export function buildGoogleSearchUrl(query: string, _region: CountryRegionProfile): string {
   const q = encodeURIComponent(query.trim());
-  const domain = region.googleDomain || 'www.google.com';
-  return `https://${domain}/search?q=${q}`;
+  return `https://www.google.com/search?q=${q}`;
 }

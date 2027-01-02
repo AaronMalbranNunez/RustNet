@@ -25,8 +25,6 @@ export const MobileMenuSheet: React.FC = () => {
     setDarkPalette,
     lang,
     setLang,
-    turboDownloadsEnabled,
-    toggleTurboDownloads,
     setCommandPaletteOpen,
     toggleSplitView,
     triggerPip,
@@ -222,33 +220,6 @@ export const MobileMenuSheet: React.FC = () => {
             <span className="flex-1 text-left">{t('downloadsTab')}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={toggleTurboDownloads}
-            aria-pressed={turboDownloadsEnabled}
-            className="w-full h-11 px-3 rounded-xl flex items-center gap-3 text-[14px] text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high cursor-pointer"
-          >
-            <span
-              className={`material-symbols-outlined text-[20px] ${
-                turboDownloadsEnabled
-                  ? 'text-light-shield-green dark:text-shield-green'
-                  : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-              }`}
-              aria-hidden="true"
-            >
-              bolt
-            </span>
-            <span className="flex-1 text-left">Descargas Turbo (4x)</span>
-            <span
-              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                turboDownloadsEnabled
-                  ? 'bg-light-shield-green-bg dark:bg-shield-green-bg text-light-shield-green dark:text-shield-green border-light-shield-green-border/70 dark:border-shield-green-border/70'
-                  : 'bg-light-surface-container-high dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/60 dark:border-dark-outline-variant'
-              }`}
-            >
-              {turboDownloadsEnabled ? 'Activado' : 'Desactivado'}
-            </span>
-          </button>
 
           <button
             type="button"

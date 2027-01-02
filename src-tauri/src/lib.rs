@@ -139,14 +139,6 @@ fn set_site_safety(app: AppHandle, enabled: bool) {
 }
 
 #[tauri::command]
-fn set_turbo_downloads(app: AppHandle, enabled: bool) {
-    let pt = app.state::<Arc<PowerToolsState>>();
-    if let Ok(mut g) = pt.turbo_downloads_enabled.write() {
-        *g = enabled;
-    };
-}
-
-#[tauri::command]
 fn set_lang(app: AppHandle, lang: String) {
     let pt = app.state::<Arc<PowerToolsState>>();
     if let Ok(mut g) = pt.lang.write() {
@@ -581,15 +573,7 @@ async fn download_media(
     filename: Option<String>,
 ) -> Value {
     let dl_state = app.state::<Arc<DownloadsState>>().inner().clone();
-    let pt = app.state::<Arc<PowerToolsState>>();
-    let turbo = pt.turbo_downloads_enabled.read().map(|g| *g).unwrap_or(true);
-    downloads::start_http_download(app, dl_state, url, filename, turbo).await
-}
-
-#[tauri::command]
-async fn turbo_download(app: AppHandle, url: String, filename: Option<String>) -> Value {
-    let dl_state = app.state::<Arc<DownloadsState>>().inner().clone();
-    downloads::start_http_download(app, dl_state, url, filename, true).await
+    downloads::start_http_download(app, dl_state, url, filename).await
 }
 
 #[tauri::command]
@@ -705,8 +689,8 @@ fn clear_google_lang_cookies(app: AppHandle) -> Value {
             if let Ok(u) = wv.url() {
                 let h = u.host_str().unwrap_or("").to_lowercase();
                 if h.contains("google.") || h.contains("gmail.") {
-                    let _ = wv.eval("document.cookie.split(';').forEach(c=>{const n=c.split('=')[0].trim();if(/^(PREF|NID|SOCS|__Secure-)/.test(n)){document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.google.com';document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';}});");
-                    if let Some(rewritten) = region::normalize_google_url(&u.to_string(), &reg, true) {
+                    let _ = wv.eval("document.cookie.split(';').forEach(c=>{const n=c.split('=')[0].trim();if(/^(PREF|NID|SOCS|__Secure-)/.test(n)){const host=location.hostname;const root=host.replace(/^www\\./,'');[host,'.'+host,root,'.'+root,'.google.com'].forEach(d=>{document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain='+d;});document.cookie=n+'=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';}});");
+                    if let Some(rewritten) = region::normalize_google_url(&u.to_string(), &reg, false) {
                         if let Ok(ru) = url::Url::parse(&rewritten) {
                             let _ = wv.navigate(ru);
                         }
@@ -1032,7 +1016,6 @@ pub fn run() {
             reload_tab,
             set_shields,
             set_site_safety,
-            set_turbo_downloads,
             set_lang,
             window_minimize,
             window_maximize,
@@ -1068,7 +1051,6 @@ pub fn run() {
             run_audit,
             set_viewport_width,
             download_media,
-            turbo_download,
             download_with_ytdlp,
             download_action,
             open_download_file,

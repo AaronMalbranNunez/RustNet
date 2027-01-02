@@ -38,7 +38,6 @@ pub struct PowerToolsState {
     pub network_logs: RwLock<HashMap<String, Vec<Value>>>,
     pub block_log: RwLock<Vec<Value>>,
     pub site_safety_enabled: RwLock<bool>,
-    pub turbo_downloads_enabled: RwLock<bool>,
     pub lang: RwLock<String>,
 }
 
@@ -66,7 +65,6 @@ impl PowerToolsState {
             network_logs: RwLock::new(HashMap::new()),
             block_log: RwLock::new(Vec::new()),
             site_safety_enabled: RwLock::new(true),
-            turbo_downloads_enabled: RwLock::new(true),
             lang: RwLock::new("es".to_string()),
         }
     }

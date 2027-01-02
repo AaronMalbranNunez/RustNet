@@ -58,7 +58,6 @@ export const BrowserChrome: React.FC = () => {
     setPasswordsOpen,
     vaultPasswords,
     downloadsIndicatorVisible,
-    turboDownloadsEnabled,
     omniboxFocusNonce,
     setCommandPaletteOpen,
     splitView,
@@ -657,7 +656,7 @@ export const BrowserChrome: React.FC = () => {
             </button>
           </div>
 
-          {/* All Tabs Grid / List button — ensures NO tab is ever lost on PC */}
+          {/* All Tabs Grid / List button */}
           <button
             type="button"
             onClick={() => {
@@ -668,21 +667,21 @@ export const BrowserChrome: React.FC = () => {
             }}
             aria-label={`${activeWorkspace?.name}: ${workspaceTabs.length} (${tabs.length} total)`}
             title={`${activeWorkspace?.name}: ${workspaceTabs.length} ${isEs ? 'pestañas' : 'tabs'} (${tabs.length} total)`}
-            className="h-[26px] px-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-semibold font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high border border-light-outline-variant/50 dark:border-dark-outline-variant/70 transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag] tabular-nums"
+            className="h-[26px] px-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-mono text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-lowest/70 dark:hover:bg-dark-surface-container-high transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag] tabular-nums"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">grid_view</span>
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">grid_view</span>
             <span>{wsTabCountLabel}</span>
           </button>
 
-          {/* Private Tab trigger */}
+          {/* Private Tab trigger (quiet icon) */}
           <button
             type="button"
             onClick={() => addNewTab({ isPrivate: true, route: 'private' })}
+            aria-label={t('openPrivateWindow')}
             title={t('openPrivateWindow')}
-            className="h-[26px] px-2.5 rounded-md inline-flex items-center gap-1.5 text-[11px] font-medium text-brand-purple bg-brand-purple/10 hover:bg-brand-purple/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
+            className="h-[26px] w-[26px] rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-brand-purple hover:bg-brand-purple/10 transition-colors shrink-0 cursor-pointer [-webkit-app-region:no-drag]"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">visibility_off</span>
-            <span>{t('privateBtn')}</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">visibility_off</span>
           </button>
         </div>
 
@@ -745,23 +744,19 @@ export const BrowserChrome: React.FC = () => {
                 aria-expanded={safetyOpen}
                 aria-label={`${isEs ? 'Seguridad del sitio:' : 'Site safety:'} ${safetyLabel}`}
                 title={`${safetyLabel} (${siteSafety.score}/100) · ${siteSafety.domain}`}
-                className={`h-[24px] px-2 rounded-full inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                   activeTab.isPrivate
-                    ? 'text-brand-purple bg-brand-purple/12'
-                    : siteSafetyEnabled
-                    ? safetyBadgeClass
-                    : 'text-light-shield-green dark:text-shield-green hover:bg-black/5 dark:hover:bg-white/10'
+                    ? 'text-brand-purple'
+                    : siteSafetyEnabled && siteSafety.level === 'red'
+                    ? 'text-red-500'
+                    : siteSafetyEnabled && siteSafety.level === 'yellow'
+                    ? 'text-amber-500'
+                    : 'text-light-on-surface-variant/75 dark:text-dark-on-surface-variant/75 hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                {!activeTab.isPrivate && siteSafetyEnabled && (
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${safetyDotClass}`} aria-hidden="true" />
-                )}
-                <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
+                <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
                   {activeTab.isPrivate ? 'visibility_off' : siteSafety.level === 'red' && siteSafetyEnabled ? 'gpp_maybe' : siteSafety.level === 'yellow' && siteSafetyEnabled ? 'warning' : 'lock'}
                 </span>
-                {!activeTab.isPrivate && siteSafetyEnabled && siteSafety.level !== 'green' && (
-                  <span className="text-[10.5px] font-semibold hidden md:inline">{safetyLabel}</span>
-                )}
               </button>
 
               <input
@@ -924,7 +919,7 @@ export const BrowserChrome: React.FC = () => {
               </span>
             </button>
 
-            {/* Downloads button (always visible on desktop for 1-click access to downloads & Turbo toggle) */}
+            {/* Downloads */}
             <button
               type="button"
               data-downloads-trigger="true"
@@ -937,24 +932,16 @@ export const BrowserChrome: React.FC = () => {
               }}
               aria-label={t('downloadsTab')}
               aria-expanded={downloadsOpen}
-              title={`${t('downloadsTab')} · Turbo ${turboDownloadsEnabled ? 'ON (4x)' : 'OFF'}`}
-              className={`relative h-7 px-1.5 rounded-md inline-flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
+              title={t('downloadsTab')}
+              className={`relative h-7 px-1.5 rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
                 downloadsOpen || isAnyDownloading
                   ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
-                  : downloadsIndicatorVisible
-                  ? 'text-light-shield-green dark:text-shield-green hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
               }`}
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                {activeDownloads.length > 0 ? 'downloading' : downloadsIndicatorVisible ? 'download_done' : 'download'}
+                {activeDownloads.length > 0 ? 'downloading' : 'download'}
               </span>
-              {turboDownloadsEnabled && activeDownloads.length === 0 && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-light-shield-green dark:bg-shield-green shrink-0"
-                  aria-hidden="true"
-                />
-              )}
               {activeDownloads.length > 0 && (
                 <span className="text-[10.5px] font-mono font-semibold tabular-nums">
                   {avgDownloadPct}%
@@ -973,104 +960,41 @@ export const BrowserChrome: React.FC = () => {
               )}
             </button>
 
-            {/* Compact Shields / Private Badge */}
-            {activeTab.isPrivate ? (
-              <button
-                type="button"
-                data-shields-trigger="true"
-                onClick={() => {
-                  setSafetyOpen(false);
-                  setDownloadsOpen(false);
-                  setPasswordsOpen(false);
-                  setMobileMenuOpen(false);
-                  setShieldsOpen((open) => !open);
-                }}
-                title={t('privateSession')}
-                aria-label={t('privateSession')}
-                className="h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold bg-brand-purple/12 text-brand-purple border border-brand-purple/35 hover:bg-brand-purple/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">visibility_off</span>
-                <span className="hidden lg:inline">{t('privateBtn')}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-shields-trigger="true"
-                onClick={() => {
-                  setSafetyOpen(false);
-                  setDownloadsOpen(false);
-                  setPasswordsOpen(false);
-                  setMobileMenuOpen(false);
-                  setShieldsOpen((open) => !open);
-                }}
-                aria-expanded={shieldsOpen}
-                title={`${shields.siteEnabled ? t('shieldsActive') : t('shieldsPaused')} · ${shields.siteEnabled ? currentBlockedCount : 0} ${t('blockedLabel')}`}
-                className={`h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                  shields.siteEnabled
-                    ? 'bg-light-shield-green-bg/90 dark:bg-shield-green-bg/90 text-light-shield-green dark:text-shield-green border-light-shield-green-border/80 dark:border-shield-green-border/80 hover:brightness-105'
-                    : 'bg-light-surface-container-high dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant border-light-outline-variant/80 dark:border-dark-outline-variant'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[14px] icon-filled" aria-hidden="true">
-                  {shields.siteEnabled ? 'verified_user' : 'gpp_bad'}
-                </span>
-                <span>{shields.siteEnabled ? currentBlockedCount : 0}</span>
-              </button>
-            )}
-
-            {/* Install App (PWA) - only on web preview */}
-            {!isDesktop && (
-              <div className="hidden xl:flex">
-                <PWAInstallButton compact />
-              </div>
-            )}
-
-            {/* Live Language Selector (EN / ES / PT / FR) */}
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value as LangCode)}
-              aria-label={t('languageLabel')}
-              title={t('languageLabel')}
-              className="hidden md:block h-7 px-1.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant/55 dark:border-dark-outline-variant/75 text-[10.5px] font-mono font-semibold text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-electric-blue cursor-pointer shrink-0 focus:outline-none"
-            >
-              <option value="en">EN</option>
-              <option value="es">ES</option>
-              <option value="pt">PT</option>
-              <option value="fr">FR</option>
-            </select>
-
-            {/* Contrast Light / Dark Theme Toggle (matches reference setup bar) */}
+            {/* Shields */}
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? t('lightMode') : t('darkMode')}
-              title={isDark ? t('lightMode') : t('darkMode')}
-              className="w-7 h-7 rounded-md flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors cursor-pointer shrink-0"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">contrast</span>
-            </button>
-
-            {/* Settings quick button */}
-            <button
-              type="button"
+              data-shields-trigger="true"
               onClick={() => {
                 setSafetyOpen(false);
                 setDownloadsOpen(false);
+                setPasswordsOpen(false);
                 setMobileMenuOpen(false);
-                openSettingsTab('settings-privacy');
+                setShieldsOpen((open) => !open);
               }}
-              aria-label={t('settings')}
-              title={t('settings')}
-              className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                activeTab.route.startsWith('settings-')
-                  ? 'bg-light-primary/15 dark:bg-electric-blue/20 text-light-primary dark:text-electric-blue'
+              aria-expanded={shieldsOpen}
+              aria-label={activeTab.isPrivate ? t('privateSession') : t('shieldsActive')}
+              title={
+                activeTab.isPrivate
+                  ? t('privateSession')
+                  : `${shields.siteEnabled ? t('shieldsActive') : t('shieldsPaused')} · ${shields.siteEnabled ? currentBlockedCount : 0} ${t('blockedLabel')}`
+              }
+              className={`h-7 px-1.5 rounded-md inline-flex items-center gap-1 text-[11px] font-mono font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                activeTab.isPrivate
+                  ? 'text-brand-purple hover:bg-brand-purple/10'
+                  : shields.siteEnabled
+                  ? 'text-light-shield-green dark:text-shield-green hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
                   : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'
               }`}
             >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">settings</span>
+              <span className="material-symbols-outlined text-[17px] icon-filled" aria-hidden="true">
+                {activeTab.isPrivate ? 'visibility_off' : shields.siteEnabled ? 'verified_user' : 'gpp_bad'}
+              </span>
+              {!activeTab.isPrivate && currentBlockedCount > 0 && shields.siteEnabled && (
+                <span>{currentBlockedCount}</span>
+              )}
             </button>
 
-            {/* Clean More Menu (tucks Theme, Language, Power Tools, Viewport presets, Bookmarks) */}
+            {/* More menu (Settings, Theme, Language, Bookmarks, Power Tools) */}
             <button
               type="button"
               onClick={() => {

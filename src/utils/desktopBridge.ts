@@ -78,7 +78,6 @@ export interface RustNetDesktopBridge {
   reload: (tabId: string) => void;
   setShields: (tabId: string, enabled: boolean) => void;
   setSiteSafety?: (enabled: boolean) => void;
-  setTurboDownloads?: (enabled: boolean) => void;
   setLang?: (lang: string) => void;
   inspectAt?: (x: number, y: number) => void;
   toggleDevTools?: () => Promise<{ ok: boolean; opened: boolean }>;
@@ -153,17 +152,6 @@ export interface RustNetDesktopBridge {
     missingYtDlp?: boolean;
     installCommand?: string;
     command?: string;
-    error?: string;
-  }>;
-  turboDownload?: (
-    url: string,
-    filename?: string
-  ) => Promise<{
-    ok: boolean;
-    id?: string;
-    filename?: string;
-    parallel?: boolean;
-    connections?: number;
     error?: string;
   }>;
   openDownloadFile?: (

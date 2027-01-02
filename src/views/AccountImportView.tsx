@@ -98,6 +98,7 @@ export const AccountImportView: React.FC = () => {
     cloudProfile,
     cloudDevices,
     cloudSyncStatus,
+    cloudSyncError,
     vaultUnlocked,
     signUpCloudAccount,
     signInCloudAccount,
@@ -424,6 +425,12 @@ export const AccountImportView: React.FC = () => {
             {syncBadge.label}
           </span>
         </div>
+
+        {cloudSyncStatus === 'error' && cloudSyncError && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-[12px] text-red-600 dark:text-red-400 break-words">
+            {cloudSyncError}
+          </div>
+        )}
 
         {!authReady ? (
           <div className="py-4 text-[13px] text-light-on-surface-variant dark:text-dark-on-surface-variant flex items-center gap-2">
