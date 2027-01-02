@@ -11,10 +11,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -63,7 +63,7 @@ jobs:
           Copy-Item -Force src-tauri-installer/target/release/rustnet-installer.exe release/RustNet-Browser-Setup-1.0.0.exe
 
       - name: Upload Custom Windows Installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: RustNet-Browser-Windows-Installer
           path: release/RustNet-Browser-Setup-1.0.0.exe

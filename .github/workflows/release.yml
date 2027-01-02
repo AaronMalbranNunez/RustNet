@@ -20,10 +20,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -72,7 +72,7 @@ jobs:
           Copy-Item -Force src-tauri-installer/target/release/rustnet-installer.exe release/RustNet-Browser-Setup-1.0.0.exe
 
       - name: Upload Windows Installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-installer
           path: release/RustNet-Browser-Setup-1.0.0.exe
@@ -83,15 +83,15 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -180,7 +180,7 @@ jobs:
         run: cp android/app/build/outputs/apk/debug/app-debug.apk RustNet-Browser-Android.apk
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-apk
           path: RustNet-Browser-Android.apk
@@ -192,13 +192,13 @@ jobs:
 
     steps:
       - name: Download Windows Installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: windows-installer
           path: artifacts
 
       - name: Download Android APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: android-apk
           path: artifacts
@@ -215,7 +215,7 @@ jobs:
             - **Instalador Windows personalizado (`RustNet-Browser-Setup-1.0.0.exe`)**: Ventana oscura sin bordes con selector de idioma, carpeta de destino, accesos directos y vista previa en vivo de las 4 paletas Studio; aplica tu tema automáticamente al abrir RustNet por primera vez.
             - **Windows PC (Tauri v2 — Rust + WebView2 nativo)**: Binario ultraligero (~10–14 MB frente a ~80 MB en Electron), DRM Widevine nativo de Edge e importador nativo SQLite + DPAPI.
             - **Región de Red e Idioma por IP**: Detección automática del país/IP para abrir Google y Gmail en tu idioma sin redirecciones a otros países (como `google.ru`).
-            - **Descargas Turbo (4x) & Calidades**: Motor paralelo HTTP Range y soporte `yt-dlp` (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
+            - **Descargas estándar y video (`yt-dlp`)**: Descargas directas con errores claros y soporte `yt-dlp` (`Auto`, `1080p`, `720p`, `480p`, `360p`, `Solo audio`).
             - **Android (`.apk`)**: Compilado con Capacitor + WebView Shields nativo, detección de región y sincronización con tu cuenta RustNet.
           files: artifacts/*
           draft: false
