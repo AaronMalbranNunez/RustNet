@@ -474,15 +474,21 @@ fn parse_ytdlp_dest_path(line: &str) -> Option<PathBuf> {
     None
 }
 
-fn friendly_ytdlp_error(raw: &str) -> String {
+fn friendly_ytdlp_error(raw: &str, has_ffmpeg: bool, quality: &str) -> String {
     let low = raw.to_lowercase();
     if low.contains("ffmpeg is not installed") || low.contains("merging of multiple formats") {
-        return "Falta ffmpeg para unir 1080p (instala con: winget install Gyan.FFmpeg) o elige 720p/Auto.".to_string();
+        return "Falta ffmpeg para unir video y audio (instala con: winget install Gyan.FFmpeg) o elige 720p.".to_string();
     }
     if low.contains("http error 403") || low.contains("sign in to confirm") || low.contains("bot") {
-        return "YouTube bloqueó la descarga temporalmente. Actualiza yt-dlp o prueba otra calidad.".to_string();
+        return "YouTube bloqueó la descarga temporalmente (403/bot). Intenta de nuevo en unos minutos o actualiza yt-dlp.".to_string();
     }
-    if low.contains("requested format is not available") {
+    if low.contains("requested format is not available") || low.contains("only images are available") {
+        if !has_ffmpeg {
+            return "YouTube no ofreció un archivo único directo para este video. Instala ffmpeg (winget install Gyan.FFmpeg) para combinar video+audio.".to_string();
+        }
+        if quality == "best" || quality == "auto" {
+            return "YouTube no devolvió formatos descargables (puede requerir Deno/Node.js o actualizar yt-dlp).".to_string();
+        }
         return "Esa calidad no está disponible para este video. Prueba Auto o 720p.".to_string();
     }
     if low.contains("video unavailable") || low.contains("private video") {
@@ -497,6 +503,261 @@ fn friendly_ytdlp_error(raw: &str) -> String {
     } else {
         clean.chars().take(180).collect()
     }
+}
+
+fn should_retry_ytdlp(raw: &str) -> bool {
+    let low = raw.to_lowercase();
+    low.contains("requested format is not available")
+        || low.contains("only images are available")
+        || low.contains("http error 403")
+        || low.contains("sabr")
+        || low.contains("nsig")
+        || low.contains("signature")
+        || low.contains("challenge")
+}
+
+fn build_ytdlp_args(
+    url: &str,
+    dir: &Path,
+    ffmpeg_opt: Option<&Path>,
+    q: &str,
+    player_client: Option<&str>,
+    fallback_mode: bool,
+) -> Vec<String> {
+    let has_ffmpeg = ffmpeg_opt.is_some();
+    let mut args = vec![
+        "--no-playlist".to_string(),
+        "--newline".to_string(),
+        "--progress".to_string(),
+        "--windows-filenames".to_string(),
+        "--no-mtime".to_string(),
+        "-o".to_string(),
+        dir.join("%(title).120s.%(ext)s").to_string_lossy().to_string(),
+    ];
+
+    if let Some(client_spec) = player_client {
+        args.push("--extractor-args".to_string());
+        args.push(format!("youtube:player_client={}", client_spec));
+    }
+
+    if let Some(ff) = ffmpeg_opt {
+        if let Some(ff_dir) = ff.parent() {
+            args.push("--ffmpeg-location".to_string());
+            args.push(ff_dir.to_string_lossy().to_string());
+        }
+    }
+
+    if has_ffmpeg {
+        if fallback_mode {
+            let fmt = match q {
+                "audio" => "bestaudio/best",
+                "1080" => "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
+                "720" => "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
+                "480" => "bv*[height<=480]+ba/b[height<=480]/bv*+ba/b",
+                "360" => "bv*[height<=360]+ba/b[height<=360]/bv*+ba/b",
+                _ => "bv*+ba/b",
+            };
+            args.push("-f".to_string());
+            args.push(fmt.to_string());
+        } else {
+            match q {
+                "audio" => {
+                    args.push("-f".to_string());
+                    args.push("bestaudio[ext=m4a]/bestaudio/b".to_string());
+                }
+                "1080" => {
+                    args.push("-f".to_string());
+                    args.push("bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/bv*+ba/b".to_string());
+                    args.push("--merge-output-format".to_string());
+                    args.push("mp4".to_string());
+                }
+                "720" => {
+                    args.push("-f".to_string());
+                    args.push("bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/bv*+ba/b".to_string());
+                    args.push("--merge-output-format".to_string());
+                    args.push("mp4".to_string());
+                }
+                "480" => {
+                    args.push("-f".to_string());
+                    args.push("bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/bv*+ba/b".to_string());
+                    args.push("--merge-output-format".to_string());
+                    args.push("mp4".to_string());
+                }
+                "360" => {
+                    args.push("-f".to_string());
+                    args.push("bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/bv*+ba/b".to_string());
+                    args.push("--merge-output-format".to_string());
+                    args.push("mp4".to_string());
+                }
+                _ => {
+                    args.push("-f".to_string());
+                    args.push("bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/b".to_string());
+                    args.push("--merge-output-format".to_string());
+                    args.push("mp4".to_string());
+                }
+            }
+        }
+    } else {
+        // Without ffmpeg, never request video+audio merge (yt-dlp fails with exit 1!).
+        // Request the best single-file progressive stream with safe fallbacks.
+        let fmt = if fallback_mode {
+            match q {
+                "audio" => "bestaudio/best/b",
+                _ => "best[ext=mp4]/best/18/b",
+            }
+        } else {
+            match q {
+                "audio" => "bestaudio[ext=m4a]/bestaudio/best/b",
+                "1080" => "best[height<=1080][ext=mp4]/best[height<=1080]/best[ext=mp4]/best/b",
+                "720" => "best[height<=720][ext=mp4]/best[height<=720]/best[ext=mp4]/best/b",
+                "480" => "best[height<=480][ext=mp4]/best[height<=480]/best[ext=mp4]/best/b",
+                "360" => "best[height<=360][ext=mp4]/best[height<=360]/best[ext=mp4]/best/b",
+                _ => "best[ext=mp4]/best/b",
+            }
+        };
+        args.push("-f".to_string());
+        args.push(fmt.to_string());
+    }
+    args.push(url.to_string());
+    args
+}
+
+async fn run_ytdlp_attempt(
+    bin: &Path,
+    args: &[String],
+    app: &AppHandle,
+    state: &Arc<DownloadsState>,
+    id: &str,
+    display_name: &str,
+    url: &str,
+    domain: &str,
+    dir: &Path,
+    ctrl: &Arc<AtomicU8>,
+) -> (bool, bool, String, PathBuf, u64, u64) {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                false,
+                false,
+                format!("No se pudo iniciar yt-dlp: {}", e),
+                dir.to_path_buf(),
+                0,
+                0,
+            );
+        }
+    };
+
+    let mut out_lines = child.stdout.take().map(|s| BufReader::new(s).lines());
+    let mut err_lines = child.stderr.take().map(|s| BufReader::new(s).lines());
+    let mut last_err = String::new();
+    let mut last_dest = dir.to_path_buf();
+    let mut last_total: u64 = 0;
+    let mut last_dl: u64 = 0;
+    let mut last_emit = Instant::now();
+    let mut cancelled = false;
+
+    loop {
+        if ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
+            cancelled = true;
+            let _ = child.kill().await;
+            break;
+        }
+
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+            res = async {
+                match out_lines.as_mut() {
+                    Some(r) => r.next_line().await,
+                    None => Ok(None),
+                }
+            }, if out_lines.is_some() => {
+                match res {
+                    Ok(Some(line)) => {
+                        if let Some(p) = parse_ytdlp_dest_path(&line) {
+                            last_dest = p.clone();
+                            state.remember_path(id, p);
+                        }
+                        if let Some((tot, dl, spd)) = parse_ytdlp_progress_line(&line) {
+                            last_total = tot;
+                            last_dl = dl;
+                            if last_emit.elapsed() >= Duration::from_millis(260) {
+                                emit_dl_with_error(app, id, display_name, url, domain, tot, dl, spd, "downloading", Some(&last_dest), None);
+                                last_emit = Instant::now();
+                            }
+                        }
+                    }
+                    _ => { out_lines = None; }
+                }
+            }
+            res = async {
+                match err_lines.as_mut() {
+                    Some(r) => r.next_line().await,
+                    None => Ok(None),
+                }
+            }, if err_lines.is_some() => {
+                match res {
+                    Ok(Some(line)) => {
+                        let t = line.trim();
+                        if !t.is_empty() {
+                            if t.starts_with("ERROR:") || last_err.is_empty() {
+                                last_err = t.to_string();
+                            }
+                        }
+                    }
+                    _ => { err_lines = None; }
+                }
+            }
+        }
+
+        if out_lines.is_none() && err_lines.is_none() {
+            break;
+        }
+    }
+
+    let ok = if cancelled {
+        false
+    } else {
+        child.wait().await.map(|s| s.success()).unwrap_or(false)
+    };
+
+    (ok, cancelled, last_err, last_dest, last_total, last_dl)
+}
+
+async fn try_update_local_ytdlp(bin: &Path) {
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.arg("-U")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(25), cmd.status()).await;
+}
+
+fn is_file_older_than_days(path: &Path, days: u64) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let Ok(elapsed) = modified.elapsed() else {
+        return false;
+    };
+    elapsed > Duration::from_secs(days * 86_400)
 }
 
 pub async fn download_with_ytdlp(
@@ -515,7 +776,8 @@ pub async fn download_with_ytdlp(
     let local_bin = tools_dir.join("yt-dlp");
 
     // 1. Prefer local bundled copy, then system PATH, else download latest binary
-    let mut bin_path = if local_bin.exists() {
+    let is_local = local_bin.exists();
+    let mut bin_path = if is_local {
         Some(local_bin.clone())
     } else {
         find_in_path("yt-dlp")
@@ -569,7 +831,7 @@ pub async fn download_with_ytdlp(
     let ffmpeg_opt = locate_ffmpeg(&tools_dir);
     let has_ffmpeg = ffmpeg_opt.is_some();
 
-    let q = quality.as_deref().unwrap_or("best");
+    let q = quality.as_deref().unwrap_or("best").to_string();
     let dir = downloads_dir();
     let _ = std::fs::create_dir_all(&dir);
     let id = format!(
@@ -588,82 +850,13 @@ pub async fn download_with_ytdlp(
         format!("{}.mp4", safe_title)
     };
     let domain = domain_of(&url);
+    let is_youtube = domain.contains("youtube.com") || domain.contains("youtu.be");
 
     let ctrl = Arc::new(AtomicU8::new(STATE_RUNNING));
     if let Ok(mut map) = state.controls.write() {
         map.insert(id.clone(), ctrl.clone());
     }
     state.remember_path(&id, dir.clone());
-
-    let mut args = vec![
-        "--no-playlist".to_string(),
-        "--newline".to_string(),
-        "--progress".to_string(),
-        "--windows-filenames".to_string(),
-        "--no-mtime".to_string(),
-        "-o".to_string(),
-        dir.join("%(title).120s.%(ext)s").to_string_lossy().to_string(),
-    ];
-
-    if let Some(ref ff) = ffmpeg_opt {
-        if let Some(ff_dir) = ff.parent() {
-            args.push("--ffmpeg-location".to_string());
-            args.push(ff_dir.to_string_lossy().to_string());
-        }
-    }
-
-    if has_ffmpeg {
-        match q {
-            "audio" => {
-                args.push("-f".to_string());
-                args.push("bestaudio[ext=m4a]/bestaudio".to_string());
-            }
-            "1080" => {
-                args.push("-f".to_string());
-                args.push("bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best".to_string());
-                args.push("--merge-output-format".to_string());
-                args.push("mp4".to_string());
-            }
-            "720" => {
-                args.push("-f".to_string());
-                args.push("bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best".to_string());
-                args.push("--merge-output-format".to_string());
-                args.push("mp4".to_string());
-            }
-            "480" => {
-                args.push("-f".to_string());
-                args.push("bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best".to_string());
-                args.push("--merge-output-format".to_string());
-                args.push("mp4".to_string());
-            }
-            "360" => {
-                args.push("-f".to_string());
-                args.push("bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best".to_string());
-                args.push("--merge-output-format".to_string());
-                args.push("mp4".to_string());
-            }
-            _ => {
-                args.push("-f".to_string());
-                args.push("bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best".to_string());
-                args.push("--merge-output-format".to_string());
-                args.push("mp4".to_string());
-            }
-        }
-    } else {
-        // Without ffmpeg, never request video+audio merge (yt-dlp fails with exit 1!).
-        // Request the best single-file progressive stream instead.
-        let fmt = match q {
-            "audio" => "bestaudio[ext=m4a]/bestaudio/best",
-            "1080" => "best[height<=1080][ext=mp4]/best[height<=1080]/best[ext=mp4]/best",
-            "720" => "best[height<=720][ext=mp4]/best[height<=720]/best[ext=mp4]/best",
-            "480" => "best[height<=480][ext=mp4]/best[height<=480]/best[ext=mp4]/best",
-            "360" => "best[height<=360][ext=mp4]/best[height<=360]/best[ext=mp4]/best",
-            _ => "best[ext=mp4]/best",
-        };
-        args.push("-f".to_string());
-        args.push(fmt.to_string());
-    }
-    args.push(url.clone());
 
     emit_dl_with_error(&app, &id, &display_name, &url, &domain, 0, 0, 0.0, "downloading", Some(&dir), None);
 
@@ -674,120 +867,81 @@ pub async fn download_with_ytdlp(
     let bin_bg = bin_path.clone();
     let state_bg = state.clone();
     let dir_bg = dir.clone();
+    let local_bin_bg = local_bin.clone();
+    let q_bg = q.clone();
 
     tokio::spawn(async move {
-        use tokio::io::{AsyncBufReadExt, BufReader};
-
-        let mut cmd = tokio::process::Command::new(&bin_bg);
-        cmd.args(&args)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        #[cfg(target_os = "windows")]
-        {
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        if is_local && is_file_older_than_days(&local_bin_bg, 7) {
+            try_update_local_ytdlp(&local_bin_bg).await;
         }
 
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) => {
-                if let Ok(mut map) = state_bg.controls.write() {
-                    map.remove(&id_bg);
+        let ff_ref = ffmpeg_opt.as_deref();
+        let initial_args = build_ytdlp_args(&url_bg, &dir_bg, ff_ref, &q_bg, None, false);
+        let (mut ok, mut cancelled, mut last_err, mut last_dest, mut last_total, mut last_dl) =
+            run_ytdlp_attempt(
+                &bin_bg,
+                &initial_args,
+                &app_bg,
+                &state_bg,
+                &id_bg,
+                &disp_bg,
+                &url_bg,
+                &domain,
+                &dir_bg,
+                &ctrl,
+            )
+            .await;
+
+        // Automatic fallback retries for YouTube SABR / format-unavailable / 403 errors
+        if !ok && !cancelled && is_youtube && should_retry_ytdlp(&last_err) {
+            if is_local {
+                try_update_local_ytdlp(&local_bin_bg).await;
+            }
+            for client_spec in ["android", "tv,web_safari,mweb"] {
+                if ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
+                    cancelled = true;
+                    break;
                 }
-                emit_dl_with_error(
+                let retry_args = build_ytdlp_args(
+                    &url_bg,
+                    &dir_bg,
+                    ff_ref,
+                    &q_bg,
+                    Some(client_spec),
+                    true,
+                );
+                let res = run_ytdlp_attempt(
+                    &bin_bg,
+                    &retry_args,
                     &app_bg,
+                    &state_bg,
                     &id_bg,
                     &disp_bg,
                     &url_bg,
                     &domain,
-                    0,
-                    0,
-                    0.0,
-                    "cancelled",
-                    Some(&dir_bg),
-                    Some(&format!("No se pudo iniciar yt-dlp: {}", e)),
-                );
-                return;
-            }
-        };
-
-        let mut out_lines = child.stdout.take().map(|s| BufReader::new(s).lines());
-        let mut err_lines = child.stderr.take().map(|s| BufReader::new(s).lines());
-        let mut last_err = String::new();
-        let mut last_dest = dir_bg.clone();
-        let mut last_total: u64 = 0;
-        let mut last_dl: u64 = 0;
-        let mut last_emit = Instant::now();
-        let mut cancelled = false;
-
-        loop {
-            if ctrl.load(Ordering::SeqCst) == STATE_CANCELLED {
-                cancelled = true;
-                let _ = child.kill().await;
-                break;
-            }
-
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(250)) => {}
-                res = async {
-                    match out_lines.as_mut() {
-                        Some(r) => r.next_line().await,
-                        None => Ok(None),
-                    }
-                }, if out_lines.is_some() => {
-                    match res {
-                        Ok(Some(line)) => {
-                            if let Some(p) = parse_ytdlp_dest_path(&line) {
-                                last_dest = p.clone();
-                                state_bg.remember_path(&id_bg, p);
-                            }
-                            if let Some((tot, dl, spd)) = parse_ytdlp_progress_line(&line) {
-                                last_total = tot;
-                                last_dl = dl;
-                                if last_emit.elapsed() >= Duration::from_millis(260) {
-                                    emit_dl_with_error(&app_bg, &id_bg, &disp_bg, &url_bg, &domain, tot, dl, spd, "downloading", Some(&last_dest), None);
-                                    last_emit = Instant::now();
-                                }
-                            }
-                        }
-                        _ => { out_lines = None; }
-                    }
+                    &dir_bg,
+                    &ctrl,
+                )
+                .await;
+                ok = res.0;
+                cancelled = res.1;
+                if !res.2.is_empty() {
+                    last_err = res.2;
                 }
-                res = async {
-                    match err_lines.as_mut() {
-                        Some(r) => r.next_line().await,
-                        None => Ok(None),
-                    }
-                }, if err_lines.is_some() => {
-                    match res {
-                        Ok(Some(line)) => {
-                            let t = line.trim();
-                            if !t.is_empty() {
-                                if t.starts_with("ERROR:") || last_err.is_empty() {
-                                    last_err = t.to_string();
-                                }
-                            }
-                        }
-                        _ => { err_lines = None; }
-                    }
+                last_dest = res.3;
+                last_total = res.4;
+                last_dl = res.5;
+                if ok || cancelled {
+                    break;
                 }
-            }
-
-            if out_lines.is_none() && err_lines.is_none() {
-                break;
             }
         }
-
-        let status_ok = if cancelled {
-            false
-        } else {
-            child.wait().await.map(|s| s.success()).unwrap_or(false)
-        };
 
         if let Ok(mut map) = state_bg.controls.write() {
             map.remove(&id_bg);
         }
 
-        if status_ok {
+        if ok {
             let final_mb = last_total.max(last_dl).max(1);
             emit_dl_with_error(
                 &app_bg,
@@ -806,7 +960,7 @@ pub async fn download_with_ytdlp(
             let err_msg = if cancelled {
                 "Descarga cancelada".to_string()
             } else {
-                friendly_ytdlp_error(&last_err)
+                friendly_ytdlp_error(&last_err, has_ffmpeg, &q_bg)
             };
             emit_dl_with_error(
                 &app_bg,
